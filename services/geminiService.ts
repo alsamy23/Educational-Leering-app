@@ -370,8 +370,131 @@ export const generateOfflineQuizQuestions = (
     }
   }
 
+  const plotStructureBank: QuizQuestion[] = [
+    {
+      id: 1,
+      type: QuestionType.MCQ,
+      topicTag: 'Exposition & Inciting Incident',
+      chapterTag: 'Creative Writing · Plot Structure',
+      text: 'In classical narrative structure, which event directly disrupts the protagonist’s ordinary world and launches the central conflict?',
+      options: [
+        'The inciting incident',
+        'The denouement',
+        'The falling action',
+        'The epilogue'
+      ],
+      correctIndex: 0,
+      explanation: 'The inciting incident is the turning point that disturbs the status quo established in the exposition and pushes the protagonist into the main story conflict.',
+      stepByStepSolution: 'Step 1: Recall the five stages of Freytag’s Pyramid (Exposition, Rising Action, Climax, Falling Action, Resolution/Denouement).\nStep 2: Identify the catalyst at the end of exposition that kicks off the rising action.\nStep 3: That catalyst is the inciting incident.',
+      commonMistakeNote: 'Falling action, denouement, and epilogue all occur after the climax to wind down the story—not at the start to trigger the conflict.',
+      inquiryPrompt: 'Think of a favorite story: what exact moment makes it impossible for the protagonist to return to their old routine?'
+    },
+    {
+      id: 2,
+      type: QuestionType.MCQ,
+      topicTag: 'Climax & Turning Point',
+      chapterTag: 'Creative Writing · Plot Structure',
+      text: 'What defines the climax of a well-structured narrative arc?',
+      options: [
+        'The peak of tension where the protagonist makes a decisive choice or faces the central conflict',
+        'The opening paragraph that introduces the setting and background characters',
+        'A minor subplot that resolves before the midpoint',
+        'A brief flashback used solely to describe a character’s childhood'
+      ],
+      correctIndex: 0,
+      explanation: 'The climax is the moment of highest dramatic tension and the emotional/structural turning point where the outcome of the main conflict becomes irreversible.',
+      stepByStepSolution: 'Step 1: Distinguish setup (exposition), escalation (rising action), and peak (climax).\nStep 2: Confirm that the climax resolves or decisively turns the central dramatic question, changing the trajectory toward the ending.',
+      commonMistakeNote: 'Readers sometimes confuse a loud early action scene with the climax; a true climax settles the protagonist’s core conflict.',
+      inquiryPrompt: 'How does the climax change the protagonist compared to who they were at the midpoint?'
+    },
+    {
+      id: 3,
+      type: QuestionType.CASE_STUDY,
+      topicTag: 'Three-Act Structure',
+      chapterTag: 'Creative Writing · Plot Structure',
+      contextMaterial: 'A novelist outlines a mystery: in the first quarter, a detective discovers a forged painting and accepts the case. In the middle half, every suspect lies, a key witness vanishes, and the detective loses police backing. In the final quarter, the detective confronts the curator at the auction and reveals the original canvas.',
+      text: 'Which section of the outline corresponds to Act II (Confrontation) in the Three-Act Structure?',
+      options: [
+        'The lies, missing witness, and loss of backing that escalate obstacles and stakes',
+        'Discovering the forged painting and accepting the case',
+        'Confronting the curator and revealing the original canvas',
+        'Writing the book’s title and dedication page'
+      ],
+      correctIndex: 0,
+      explanation: 'Act II (Confrontation) occupies the middle of the story, where complications multiply, stakes rise, and the protagonist is tested by escalating setbacks.',
+      stepByStepSolution: 'Step 1: Map Act I (Setup) -> first quarter: hook, inciting incident (forged painting), accepting the case.\nStep 2: Map Act II (Confrontation) -> middle half: rising complications and low point (losing backing).\nStep 3: Map Act III (Resolution) -> final quarter: climax confrontation and reveal.',
+      commonMistakeNote: 'Accepting the case ends Act I, while confronting the curator opens the Act III climax—do not merge them into Act II.',
+      inquiryPrompt: 'How would inserting a false victory at the midpoint raise the impact of losing police backing later?'
+    },
+    {
+      id: 4,
+      type: QuestionType.MCQ,
+      topicTag: 'Narrative Pacing & Midpoint',
+      chapterTag: 'Creative Writing · Plot Structure',
+      text: 'What is the primary structural role of the midpoint reversal in a narrative?',
+      options: [
+        'It shifts the protagonist from reacting passively to acting with new stakes or vital knowledge',
+        'It introduces the setting for the very first time',
+        'It removes all tension so the story can end immediately',
+        'It replaces the need for an inciting incident'
+      ],
+      correctIndex: 0,
+      explanation: 'A strong midpoint delivers a major revelation, false victory, or false defeat that raises the stakes and shifts the protagonist into proactive pursuit of their goal.',
+      stepByStepSolution: 'Step 1: Locate the midpoint (~50% mark) in Act II.\nStep 2: Recall why middles sag: passive protagonists repeating the same tactic.\nStep 3: A reversal or revelation forces a shift from reaction to focused action.',
+      commonMistakeNote: 'Unlike the resolution, the midpoint intensifies stakes rather than ending tension.',
+      inquiryPrompt: 'Would a false victory or a false defeat create stronger momentum in a suspense thriller?'
+    },
+    {
+      id: 5,
+      type: QuestionType.MCQ,
+      topicTag: 'Foreshadowing & Resolution',
+      chapterTag: 'Creative Writing · Plot Structure',
+      text: 'How does effective foreshadowing strengthen a story’s resolution?',
+      options: [
+        'It plants subtle earlier clues so the final twist or outcome feels earned and cohesive',
+        'It announces the ending word-for-word in the first sentence of every chapter',
+        'It prevents the reader from forming any questions about the plot',
+        'It replaces character motivation with unrelated coincidences'
+      ],
+      correctIndex: 0,
+      explanation: 'Foreshadowing builds anticipation and structural unity, making later twists feel surprising yet logically inevitable in hindsight.',
+      stepByStepSolution: 'Step 1: Define foreshadowing as early narrative cues hinting at later events.\nStep 2: Contrast earned payoffs (set up earlier) with deus ex machina (sudden coincidence).\nStep 3: Select the option highlighting subtle clues and an earned outcome.',
+      commonMistakeNote: 'Foreshadowing is not a spoiler—giving away the ending removes suspense rather than building it.',
+      inquiryPrompt: 'How can a seemingly ordinary object introduced in Act I pay off during the Act III climax?'
+    }
+  ];
+
+  if (
+    topicLower.includes('plot') ||
+    topicLower.includes('narrative') ||
+    topicLower.includes('story') ||
+    topicLower.includes('writing') ||
+    topicLower.includes('creative') ||
+    subject.includes('writing')
+  ) {
+    return plotStructureBank.map(q => enrichQuestion(shuffleQuestionOptions(q)));
+  }
+
   // Last-resort minimal offline bank when no AI key and no built-in match exist
   return lightBankLv1.map(q => enrichQuestion(shuffleQuestionOptions(q)));
+};
+
+export const PILOT_SAMPLE_QUESTION: QuizQuestion = {
+  id: 1,
+  type: QuestionType.MCQ,
+  topicTag: 'Exposition & Inciting Incident',
+  chapterTag: 'Creative Writing · Plot Structure',
+  text: 'In classical narrative structure, which event directly disrupts the protagonist’s ordinary world and launches the central conflict?',
+  options: [
+    'The inciting incident',
+    'The denouement',
+    'The falling action',
+    'The epilogue'
+  ],
+  correctIndex: 0,
+  explanation: 'The inciting incident disturbs the status quo established in the exposition and launches the protagonist into the main conflict.',
+  stepByStepSolution: 'Recall Freytag’s Pyramid: Exposition sets up the ordinary world, and the inciting incident breaks that balance to trigger the rising action.',
+  commonMistakeNote: 'Falling action, denouement, and epilogue all occur after the climax to close the story, not at the beginning to start the conflict.'
 };
 
 const GENERATION_TIMEOUT_MS = 25000;
@@ -443,11 +566,15 @@ export const generateQuizQuestions = async (
     });
 
     if (!response.ok || !response.body) {
-      const msg =
-        response.status === 404
-          ? 'The Live AI server endpoint (/api/generate-questions) was not found (HTTP 404). Make sure the app is running with its full-stack Node server (re-open or re-deploy the app), or use the Offline Practice Set below.'
-          : `Server returned HTTP ${response.status} while generating questions.`;
-      throw new QuizGenerationError(msg, response.status === 404 ? 'BACKEND_NOT_FOUND' : 'SERVER_HTTP_ERROR');
+      const msg = !response.ok
+        ? response.status === 404
+          ? 'The Live AI server endpoint (/api/generate-questions) was not found (HTTP 404). Make sure the app is running with its full-stack Node server, or use the Offline Practice Set below.'
+          : `Unable to load live questions (HTTP ${response.status}). Please tap Retry, or use the Offline Practice Set.`
+        : 'The server returned an empty question stream. Please tap Retry, or use the Offline Practice Set.';
+      throw new QuizGenerationError(
+        msg,
+        !response.ok ? (response.status === 404 ? 'BACKEND_NOT_FOUND' : 'SERVER_HTTP_ERROR') : 'EMPTY_STREAM'
+      );
     }
 
     const reader = response.body.getReader();

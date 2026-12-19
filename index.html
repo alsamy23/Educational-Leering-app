@@ -3,51 +3,72 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ScholarEarn App | AI-Powered Learning & Rewards</title>
+    <title>ScholarEarn | Know the Answer? Answer It Faster</title>
     <meta name="google-site-verification" content="NorvwvmXuRRkOPsA2O5Ldv5jTPTX07PcIia-6V9qb0I" />
-    <meta name="description" content="ScholarEarn is the best AI-powered education app for students. Master your syllabus with adaptive tests and earn virtual currency. Try the ScholarEarn App today!" />
-    <meta name="keywords" content="Scholar Earn, ScholarEarn App, Scholar Earn App, ScholarEarn AI, student rewards app, syllabus mastery app, board exam preparation" />
+    <meta name="description" content="Timed topic challenges for exam students. Pick a topic, beat the timer, clear levels, see weak areas, and earn badges. Play as guest." />
+    <meta name="keywords" content="ScholarEarn, timed topic challenges, exam speed practice, quiz levels, plot structure and narrative, study diagnostics" />
     <meta name="author" content="ScholarEarn Team" />
     <meta name="robots" content="index, follow" />
-    <link rel="canonical" href="https://scholarearn.vercel.app/" />
+    <link rel="canonical" href="https://scholarearn.com/" />
+
+    <!-- Prevent indexing of friend-challenge/share query URLs or unknown SPA fallback paths -->
+    <script>
+      (function() {
+        try {
+          var known = ['/', '/topics/plot-structure-and-narrative', '/about', '/privacy', '/terms', '/rewards'];
+          var norm = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+          var params = new URLSearchParams(window.location.search || '');
+          var nonIndexableKeys = ['topic', 'level', 'timer', 'subject', 'result', 'score'];
+          var hasShareParam = nonIndexableKeys.some(function(k) { return params.has(k); });
+          if (known.indexOf(norm) === -1 || hasShareParam) {
+            var meta = document.querySelector('meta[name="robots"]');
+            if (meta) meta.setAttribute('content', 'noindex, follow');
+          }
+          if (known.indexOf(norm) === -1) {
+            var canonical = document.querySelector('link[rel="canonical"]');
+            if (canonical && canonical.parentNode) canonical.parentNode.removeChild(canonical);
+          }
+        } catch (e) {}
+      })();
+    </script>
 
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://scholarearn.vercel.app/" />
-    <meta property="og:title" content="ScholarEarn App | Master Your Syllabus & Earn" />
-    <meta property="og:description" content="Master your board curriculum with AI-generated diagnostic tests and earn rewards. Perfect for students and teachers." />
-    <meta property="og:image" content="https://picsum.photos/seed/education/1200/630" />
+    <meta property="og:site_name" content="ScholarEarn" />
+    <meta property="og:url" content="https://scholarearn.com/" />
+    <meta property="og:title" content="ScholarEarn | Know the Answer? Answer It Faster" />
+    <meta property="og:description" content="Timed topic challenges for exam students. Pick a topic, beat the timer, clear levels, see weak areas, and earn badges. Play as guest." />
 
-    <!-- Twitter -->
-    <meta property="twitter:card" content="summary_large_image" />
-    <meta property="twitter:url" content="https://scholarearn.vercel.app/" />
-    <meta property="twitter:title" content="ScholarEarn App | AI-Powered Academic Success" />
-    <meta property="twitter:description" content="Master your curriculum with AI-generated quizzes and earn rewards. Strictly syllabus-aligned for CBSE, ICSE, and IB." />
-    <meta property="twitter:image" content="https://picsum.photos/seed/education/1200/630" />
+    <!-- Twitter / X -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="https://scholarearn.com/" />
+    <meta name="twitter:title" content="ScholarEarn | Know the Answer? Answer It Faster" />
+    <meta name="twitter:description" content="Timed topic challenges for exam students. Pick a topic, beat the timer, clear levels, see weak areas, and earn badges. Play as guest." />
 
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎓</text></svg>" />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-    
+
     <script type="application/ld+json">
-    {
-      "@context": "https://schema.org",
-      "@type": "WebApplication",
-      "name": "ScholarEarn",
-      "url": "https://scholarearn.vercel.app/",
-      "description": "AI-powered educational platform for students to master board-specific syllabuses and earn diagnostic rewards.",
-      "applicationCategory": "EducationApplication",
-      "operatingSystem": "All",
-      "author": {
-        "@type": "Organization",
-        "name": "ScholarEarn Team"
-      }
-    }
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "ScholarEarn",
+  "url": "https://scholarearn.com/",
+  "description": "Timed topic challenges for exam students. Pick a topic, beat the timer, clear levels, see weak areas, and earn badges. Play as guest.",
+  "applicationCategory": "EducationApplication",
+  "operatingSystem": "All",
+  "author": {
+    "@type": "Organization",
+    "name": "ScholarEarn",
+    "email": "alsamy36@gmail.com"
+  }
+}
     </script>
 
     <!-- Google Analytics (GA4) -->
     <script>
       (function() {
-        const gaId = "G-J7NECQ2GBZ"; // Using your actual ID
+        const gaId = "G-J7NECQ2GBZ";
         if (gaId) {
           const script = document.createElement('script');
           script.async = true;
@@ -55,7 +76,8 @@
           document.head.appendChild(script);
 
           window.dataLayer = window.dataLayer || [];
-          function gtag(){dataLayer.push(arguments);}
+          function gtag(){window.dataLayer.push(arguments);}
+          window.gtag = gtag;
           gtag('js', new Date());
           gtag('config', gaId);
         }
@@ -63,7 +85,47 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><!--APP_HTML_START-->
+<div class="min-h-screen bg-[#0b0f19] text-slate-100 flex flex-col">
+  <header class="border-b border-white/10 px-4 py-3 bg-[#0f172a]">
+    <div class="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <a href="/" class="text-xl font-extrabold text-white tracking-tight italic no-underline">ScholarEarn</a>
+      <nav aria-label="Primary navigation" class="flex flex-wrap items-center gap-4 text-xs font-bold text-slate-200">
+        <a href="/">Home</a>
+        <a href="/topics/plot-structure-and-narrative">Topics</a>
+        <a href="/about">About</a>
+        <a href="/rewards">Rewards Rules</a>
+      </nav>
+    </div>
+  </header>
+  <main class="flex-1 max-w-3xl mx-auto w-full px-4 py-8 space-y-6">
+    <section class="text-center space-y-4">
+      <p class="text-xs font-extrabold uppercase tracking-widest text-amber-300">TIMED TOPIC CHALLENGES</p>
+      <h1 class="text-3xl md:text-5xl font-extrabold text-white tracking-tight">Know the answer? Answer it faster.</h1>
+      <p class="text-sm md:text-base text-slate-200 max-w-xl mx-auto leading-relaxed">
+        Pick your exam topic. Beat the timer, clear levels, and earn badges. Train accuracy and speed together, so known answers do not cost you exam time.
+      </p>
+      <p class="text-xs text-slate-300">Free to try. Login only to save progress. Rewards are badges and points inside the app. No cash payment.</p>
+    </section>
+    <section aria-label="Try one sample timed question" class="bg-[#faf6eb] text-[#1e293b] border border-[#e4dcc4] rounded-2xl p-6 space-y-3">
+      <p class="text-xs font-extrabold uppercase tracking-wider text-[#b45309]">Try One Now · 30-second sample</p>
+      <h2 class="text-base font-extrabold text-[#1e3a8a]">Level 1 · Plot Structure and Narrative</h2>
+      <p class="text-xs text-[#475569]">Full 5-question rounds default to 45s per question.</p>
+      <p class="text-sm font-bold text-[#0f172a]">In classical narrative structure, which event directly disrupts the protagonist’s ordinary world and launches the central conflict?</p>
+    </section>
+  </main>
+  <footer class="border-t border-white/10 px-4 py-6 mt-10 text-center text-xs text-slate-300">
+    <nav aria-label="Footer navigation" class="flex flex-wrap justify-center gap-4 font-bold mb-2">
+      <a href="/">Home</a>
+      <a href="/topics/plot-structure-and-narrative">Pilot Topic Guide</a>
+      <a href="/about">About</a>
+      <a href="/privacy">Privacy</a>
+      <a href="/terms">Terms</a>
+      <a href="/rewards">Rewards Rules</a>
+    </nav>
+    <p class="text-slate-400">© 2026 ScholarEarn. Contact: <a href="mailto:alsamy36@gmail.com">alsamy36@gmail.com</a></p>
+  </footer>
+</div><!--APP_HTML_END--></div>
     <script type="module" src="/index.tsx"></script>
   </body>
 </html>

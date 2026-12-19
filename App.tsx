@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { 
   BookOpen, Sparkles, Rocket, Trophy, Play, CheckCircle, 
   ChevronRight, Volume2, VolumeX, Shield, ArrowLeft, Plus, 
@@ -6,7 +6,7 @@ import {
   User, ShieldCheck, HelpCircle, Laptop, Smartphone, Lightbulb, Users,
   ListRestart, Check, X, SignalLow, SignalMedium, SignalHigh,
   Settings, LogOut, Info, RefreshCw, Mic, MicOff, Download, Printer,
-  Zap, ArrowRight
+  Zap, ArrowRight, Share2, Copy, Menu, MessageCircle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -15,6 +15,9 @@ import {
   Group, ClassroomSession, AppScreen, MissedQuestionRecord, TopicAccuracyStat
 } from './types';
 import { Button } from './components/Button';
+import { PlayableSampleQuestionCard, getSpeedAccuracyFeedback } from './components/PlayableSampleQuestionCard';
+import { SeoPilotPage, LegalPage, NotFoundPage } from './components/PhaseOnePages';
+import { getSeoPageByPath, hasNonIndexableQuery, NOT_FOUND_META, SITE_ORIGIN } from './lib/seoPages.js';
 import { db, auth, loginWithGoogle, loginAnonymously, logout, handleFirestoreError, OperationType } from './firebase';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
@@ -609,17 +612,18 @@ const ClassroomSetupView: React.FC<ClassroomSetupViewProps> = ({
           </div>
         )}
 
-        <div className="flex justify-between items-center">
-          <h3 className="text-xs md:text-sm font-headline font-extrabold text-on-surface-variant uppercase tracking-widest italic">Group Configuration</h3>
-          <div className="flex gap-2.5">
+        <div className="flex flex-wrap justify-between items-center gap-2">
+          <h3 className="text-xs md:text-sm font-headline font-extrabold text-slate-200 uppercase tracking-widest italic">Group Configuration</h3>
+          <div className="flex items-center gap-2">
              <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept=".txt,.csv" className="hidden" />
              <button 
+               type="button"
                onClick={() => fileInputRef.current?.click()}
-               className="text-[10px] font-headline font-extrabold text-primary bg-primary/10 px-3 py-1.5 rounded-lg hover:bg-primary/20 transition-colors uppercase"
+               className="text-[10px] font-headline font-extrabold text-sky-200 bg-sky-500/20 border border-sky-400/35 px-3 py-1.5 rounded-lg hover:bg-sky-500/30 transition-colors uppercase cursor-pointer"
              >
                Load TXT/CSV Lists
              </button>
-             <span className="text-xs font-headline font-extrabold text-on-surface bg-surface-container px-3 py-1.5 rounded-lg">{groups.length}/5</span>
+             <span className="text-xs font-headline font-extrabold text-on-surface bg-surface-container border border-white/10 px-3 py-1.5 rounded-lg">{groups.length}/5</span>
           </div>
         </div>
 
@@ -1168,11 +1172,17 @@ export default function App() {
     try {
       await loginWithGoogle();
     } catch (err: any) {
-      console.warn("Google Sign-In caught error in sandbox:", err);
-      setAuthError(
-        "Browser sandbox restrictions blocked the Google Sign-In popup. " +
-        "You can click 'Open in new tab' in settings to use Google, or click below to join with an instant Guest Account!"
-      );
+      console.warn("Google Sign-In caught error:", err);
+      if (err?.code === 'auth/unauthorized-domain') {
+        setAuthError(
+          "Google Sign-In is not enabled for this domain yet. You can play immediately as a Guest here, or authorize this domain in Firebase Authentication settings."
+        );
+      } else {
+        setAuthError(
+          "Browser restrictions blocked the Google Sign-In popup. " +
+          "Open ScholarEarn directly in a browser tab to sign in with Google, or tap Play as Guest to start right away."
+        );
+      }
     }
   };
 
@@ -1210,15 +1220,16 @@ export default function App() {
     const rawMissed = Array.isArray(raw.missedQuestions) && raw.missedQuestions.length > 0
       ? raw.missedQuestions
       : loadLocalMissedQuestions();
+    const hasSavedTopic = Boolean(raw.topic && raw.topic.trim());
     return {
       name: (raw.name || '').trim() || 'Scholar Student',
-      gradeLevel: (raw.gradeLevel || '10').trim() || '10',
+      gradeLevel: (raw.gradeLevel || (hasSavedTopic ? '10' : 'Self-Paced')).trim() || 'Self-Paced',
       section: raw.section,
-      board: raw.board || 'CBSE',
+      board: raw.board || (hasSavedTopic ? 'CBSE' : 'Advanced Masterclass'),
       boardPattern: raw.boardPattern || 'Mixed Board Pattern',
-      subject: raw.subject || 'Science',
+      subject: raw.subject || (hasSavedTopic ? 'Science' : 'Creative Writing'),
       focus: raw.focus || StudyFocus.SYLLABUS,
-      topic: raw.topic || 'Light - Reflection and Refraction',
+      topic: raw.topic || 'Plot Structure and Narrative',
       level: forceLevelOne ? 1 : Math.max(1, Number(raw.level) || 1),
       highestLevel: computedHighest,
       totalQuizzes: Math.max(0, Number(raw.totalQuizzes) || 0),
@@ -1229,7 +1240,7 @@ export default function App() {
       progressMap: raw.progressMap || {},
       role: raw.role,
       isGuest: raw.isGuest,
-      educationLevel: raw.educationLevel || 'School'
+      educationLevel: raw.educationLevel || (hasSavedTopic ? 'School' : 'Personal')
     };
   };
 
@@ -1245,7 +1256,26 @@ export default function App() {
     return sanitizeLoadedProfile({}, true);
   });
 
-  const [currentScreen, setCurrentScreen] = useState<AppScreen>(AppScreen.ENTRY);
+  const [currentScreen, setCurrentScreen] = useState<AppScreen>(() => {
+    if (typeof window === 'undefined') return AppScreen.ENTRY;
+    const normalized = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+    switch (normalized) {
+      case '/':
+        return AppScreen.ENTRY;
+      case '/topics/plot-structure-and-narrative':
+        return AppScreen.SEO_PILOT;
+      case '/about':
+        return AppScreen.LEGAL_ABOUT;
+      case '/privacy':
+        return AppScreen.LEGAL_PRIVACY;
+      case '/terms':
+        return AppScreen.LEGAL_TERMS;
+      case '/rewards':
+        return AppScreen.LEGAL_REWARDS;
+      default:
+        return AppScreen.NOT_FOUND;
+    }
+  });
   const [entryMobileTab, setEntryMobileTab] = useState<'profile' | 'library' | 'records'>('profile');
   const [currentQuestions, setCurrentQuestions] = useState<QuizQuestion[]>([]);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState<number>(0);
@@ -1262,8 +1292,14 @@ export default function App() {
     timerDuration?: number;
   } | null>(null);
   const [showExitConfirmModal, setShowExitConfirmModal] = useState<boolean>(false);
+  const [showAdvancedOptions, setShowAdvancedOptions] = useState<boolean>(false);
+  const [menuOpen, setMenuOpen] = useState<boolean>(false);
+  const [copiedShareLink, setCopiedShareLink] = useState<boolean>(false);
+  const [locationTick, setLocationTick] = useState<number>(0);
   const generationAbortRef = useRef<AbortController | null>(null);
   const sessionAskedQuestionsRef = useRef<string[]>([]);
+  const answerTimesRef = useRef<(number | null)[]>([]);
+  const questionStartTimeRef = useRef<number>(Date.now());
 
   const tipOfTheDay = useMemo(() => {
     const tips = [
@@ -1645,12 +1681,26 @@ export default function App() {
             localStorage.setItem('scholar_earn_user', JSON.stringify(sessionReady));
             localStorage.setItem(MISTAKE_LEDGER_STORAGE_KEY, JSON.stringify(sessionReady.missedQuestions || []));
           } else {
+            const activeDraft = userRef.current;
+            const hasActiveChallengeParams = hasNonIndexableQuery(window.location.search || '');
+            const guestDraftOverride = fbUser.isAnonymous && activeDraft
+              ? {
+                  educationLevel: activeDraft.educationLevel,
+                  board: activeDraft.board,
+                  gradeLevel: activeDraft.gradeLevel,
+                  subject: activeDraft.subject,
+                  topic: activeDraft.topic,
+                  level: activeDraft.level,
+                  highestLevel: activeDraft.highestLevel
+                }
+              : {};
             const initialUser = sanitizeLoadedProfile({
               ...(localCached && !fbUser.isAnonymous ? localCached : {}),
+              ...guestDraftOverride,
               name: fbUser.displayName || localCached?.name || 'Scholar Student',
               missedQuestions: !fbUser.isAnonymous ? localMistakes : [],
               isGuest: fbUser.isAnonymous
-            }, true);
+            }, !(fbUser.isAnonymous || hasActiveChallengeParams));
             await setDoc(userDocRef, buildFirestoreUserPayload(fbUser.uid, initialUser));
             setUser(initialUser);
             userRef.current = initialUser;
@@ -1795,6 +1845,8 @@ export default function App() {
     currentQuestionIndexRef.current = 0;
     setUserAnswers(emptyAnswers);
     userAnswersRef.current = emptyAnswers;
+    answerTimesRef.current = new Array(retryQuestions.length).fill(null);
+    questionStartTimeRef.current = Date.now();
     setFeedback(null);
     setActiveQuiz(retrySession);
     activeQuizRef.current = retrySession;
@@ -1858,6 +1910,15 @@ export default function App() {
       const currentQ = currentQuestionsRef.current[qIdx];
       const activeQuizSnap = activeQuizRef.current;
       if (currentQ && feedback === null) {
+        const limit = activeQuizSnap?.questionTimer ?? individualTimer ?? 45;
+        const nextTimes = [...answerTimesRef.current];
+        nextTimes[qIdx] = limit > 0 ? limit : Math.max(1, Math.round((Date.now() - questionStartTimeRef.current) / 1000));
+        answerTimesRef.current = nextTimes;
+        if (activeQuizSnap) {
+          const updatedQuiz = { ...activeQuizSnap, answerTimes: nextTimes };
+          activeQuizRef.current = updatedQuiz;
+          setActiveQuiz(updatedQuiz);
+        }
         recordQuestionOutcome(
           currentQ,
           null,
@@ -1920,6 +1981,8 @@ export default function App() {
     const emptyAnswers = new Array(offlineQuestions.length).fill(null);
     setUserAnswers(emptyAnswers);
     userAnswersRef.current = emptyAnswers;
+    answerTimesRef.current = new Array(offlineQuestions.length).fill(null);
+    questionStartTimeRef.current = Date.now();
     setFeedback(null);
 
     if (isClassroom && groupsList) {
@@ -2035,6 +2098,8 @@ export default function App() {
     currentQuestionIndexRef.current = 0;
     setUserAnswers(initAnswers);
     userAnswersRef.current = initAnswers;
+    answerTimesRef.current = new Array(5).fill(null);
+    questionStartTimeRef.current = Date.now();
     setFeedback(null);
     setActiveQuiz(initialQuizSession);
     activeQuizRef.current = initialQuizSession;
@@ -2083,6 +2148,7 @@ export default function App() {
 
       if (!timerStarted) {
         timerStarted = true;
+        questionStartTimeRef.current = Date.now();
         setTimeLeft(testTimer);
         setIsTimerRunning(testTimer > 0);
       }
@@ -2134,6 +2200,14 @@ export default function App() {
           setTimeLeft(testTimer);
           setIsTimerRunning(testTimer > 0);
         }
+      } else {
+        setIsTimerRunning(false);
+        setQuizError({
+          message: 'No questions were returned by the AI service. Please tap Retry, or use the Offline Practice Set.',
+          code: 'EMPTY_RESPONSE',
+          pendingLevel: currentLevel,
+          isClassroom: false
+        });
       }
     } catch (error: any) {
       if (controller.signal.aborted || error?.code === 'CANCELLED') {
@@ -2291,6 +2365,16 @@ export default function App() {
           setTimeLeft(timerDuration);
           setIsTimerRunning(timerDuration > 0);
         }
+      } else {
+        setIsTimerRunning(false);
+        setQuizError({
+          message: 'No classroom battle questions were returned. Please tap Retry, or use the Offline Practice Set.',
+          code: 'EMPTY_RESPONSE',
+          pendingLevel: activeUserProfile.level || 1,
+          isClassroom: true,
+          groups: groupsList,
+          timerDuration
+        });
       }
     } catch (e: any) {
       if (controller.signal.aborted || e?.code === 'CANCELLED') {
@@ -2347,6 +2431,12 @@ export default function App() {
 
     const activeClassSession = classroomSessionRef.current;
     const activeQuizSnap = activeQuizRef.current;
+    const timerLimit = activeClassSession ? (activeClassSession.questionTimer ?? 45) : (activeQuizSnap?.questionTimer ?? individualTimer);
+    const rawElapsed = Math.max(1, Math.round((Date.now() - questionStartTimeRef.current) / 1000));
+    const boundedElapsed = timerLimit > 0 ? Math.min(timerLimit, rawElapsed) : rawElapsed;
+    const nextTimes = [...answerTimesRef.current];
+    nextTimes[qIdx] = boundedElapsed;
+    answerTimesRef.current = nextTimes;
 
     if (activeClassSession) {
       if (correct) {
@@ -2368,7 +2458,8 @@ export default function App() {
       const nextQuizObj: QuizSession = {
         ...activeQuizSnap,
         score: computedScore,
-        userAnswers: nextAnswers
+        userAnswers: nextAnswers,
+        answerTimes: nextTimes
       };
       activeQuizRef.current = nextQuizObj;
       setActiveQuiz(nextQuizObj);
@@ -2423,6 +2514,7 @@ export default function App() {
       setFeedback(null);
 
       const nextTimer = activeClassSession ? (activeClassSession.questionTimer ?? 45) : individualTimer;
+      questionStartTimeRef.current = Date.now();
       setTimeLeft(nextTimer);
       setIsTimerRunning(nextTimer > 0);
 
@@ -2494,14 +2586,42 @@ export default function App() {
         };
 
         syncLocalUserProfile(updatedUser);
+        const recordedTimes = questionsList.map((_, idx) => answerTimesRef.current[idx] ?? null);
+        const validTimes = recordedTimes.filter((t): t is number => typeof t === 'number' && t >= 0);
+        const avgSeconds = validTimes.length > 0
+          ? Math.round(validTimes.reduce((sum, t) => sum + t, 0) / validTimes.length)
+          : 0;
+
         const finalizedQuiz: QuizSession = {
           ...activeQuizSnap,
           questions: questionsList,
           userAnswers: latestAnswers,
+          answerTimes: recordedTimes,
           score: finalScore
         };
         activeQuizRef.current = finalizedQuiz;
         setActiveQuiz(finalizedQuiz);
+        setCopiedShareLink(false);
+        const passedRound = finalScore >= passThreshold;
+        trackAnalyticsEvent('challenge_complete', {
+          topic: record.topic,
+          level: completedLevel,
+          score: finalScore,
+          total: totalQ,
+          avg_seconds: avgSeconds,
+          passed: passedRound
+        });
+        if (passedRound && !activeQuizSnap.isMistakeRetry) {
+          trackAnalyticsEvent('level_cleared', {
+            topic: record.topic,
+            level: completedLevel,
+            next_level: completedLevel + 1,
+            score: finalScore,
+            total: totalQ,
+            avg_seconds: avgSeconds
+          });
+        }
+        setShowMotivationalPopup(false);
         setCurrentScreen(AppScreen.RESULTS);
       }
     }
@@ -3249,11 +3369,321 @@ export default function App() {
     classroomSessionRef.current = null;
     setActiveQuiz(null);
     activeQuizRef.current = null;
+    setMenuOpen(false);
+    try {
+      if (window.location.pathname !== '/' || window.location.search !== '') {
+        window.history.replaceState({}, '', '/');
+        setLocationTick(t => t + 1);
+      }
+    } catch { /* ignore history errors */ }
     syncLocalUserProfile({
       ...userRef.current,
       level: 1
     });
   };
+
+  // --- Phase 1 Analytics, Routing, Share Loop & Deep-Link Helpers ---
+  const copiedShareTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingChallengeLinkRef = useRef<{ topic: string; subject?: string; level?: number; timer?: number } | null>(null);
+
+  const trackAnalyticsEvent = useCallback(
+    (eventName: string, params?: Record<string, string | number | boolean | undefined>) => {
+      try {
+        const win = window as Window & { gtag?: (...args: unknown[]) => void };
+        if (typeof win.gtag === 'function') {
+          const safeParams: Record<string, string | number | boolean> = {};
+          const piiKeyPattern = /name|email|phone|uid|user_id|student|address/i;
+          if (params) {
+            for (const [key, value] of Object.entries(params)) {
+              if (value === undefined || piiKeyPattern.test(key)) continue;
+              safeParams[key] = typeof value === 'string' ? value.slice(0, 160) : value;
+            }
+          }
+          win.gtag('event', eventName, safeParams);
+        }
+      } catch { /* ignore analytics errors */ }
+    },
+    []
+  );
+
+  const handleSampleAnswered = useCallback(
+    (payload: { isCorrect: boolean; elapsedSeconds: number; timedOut: boolean; label: string }) => {
+      trackAnalyticsEvent('demo_question_answered', payload);
+    },
+    [trackAnalyticsEvent]
+  );
+
+  const resolveScreenFromPath = useCallback((pathname: string): AppScreen => {
+    const normalized = (pathname || '/').replace(/\/+$/, '') || '/';
+    switch (normalized) {
+      case '/':
+        return AppScreen.ENTRY;
+      case '/topics/plot-structure-and-narrative':
+        return AppScreen.SEO_PILOT;
+      case '/about':
+        return AppScreen.LEGAL_ABOUT;
+      case '/privacy':
+        return AppScreen.LEGAL_PRIVACY;
+      case '/terms':
+        return AppScreen.LEGAL_TERMS;
+      case '/rewards':
+        return AppScreen.LEGAL_REWARDS;
+      default:
+        return AppScreen.NOT_FOUND;
+    }
+  }, []);
+
+  const navigateToScreen = useCallback((screen: AppScreen, path?: string) => {
+    setMenuOpen(false);
+    setQuizError(null);
+    setCurrentScreen(screen);
+    if (path) {
+      try {
+        const currentFull = `${window.location.pathname}${window.location.search}`;
+        if (currentFull !== path) {
+          window.history.pushState({}, '', path);
+          setLocationTick(t => t + 1);
+        }
+      } catch { /* ignore history errors */ }
+    }
+    if (screen !== AppScreen.ENTRY) {
+      try {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      } catch { /* ignore scroll errors */ }
+    }
+  }, []);
+
+  const handleStartPilotChallenge = (level = 1) => {
+    const safeLevel = Math.max(1, Math.round(level));
+    setMenuOpen(false);
+    setSelectedMaterialIds([]);
+    selectedMaterialIdsRef.current = [];
+    syncLocalUserProfile({
+      ...userRef.current,
+      educationLevel: 'Personal',
+      subject: 'Creative Writing',
+      topic: 'Plot Structure and Narrative',
+      level: safeLevel
+    });
+    try {
+      if (window.location.pathname !== '/' || window.location.search !== '') {
+        window.history.replaceState({}, '', '/');
+        setLocationTick(t => t + 1);
+      }
+    } catch { /* ignore history errors */ }
+    trackAnalyticsEvent('challenge_start', {
+      topic: 'Plot Structure and Narrative',
+      level: safeLevel,
+      source: 'seo_pilot'
+    });
+    void initiateDiagnosis(safeLevel);
+  };
+
+  const buildChallengeShareUrl = (session: QuizSession): string => {
+    const origin =
+      typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null'
+        ? window.location.origin
+        : 'https://scholarearn.com';
+    const url = new URL('/', origin);
+    url.searchParams.set('topic', session.profile.topic || 'Plot Structure and Narrative');
+    if (session.profile.subject) {
+      url.searchParams.set('subject', session.profile.subject);
+    }
+    url.searchParams.set('level', String(session.profile.level || 1));
+    url.searchParams.set('timer', String(session.questionTimer ?? individualTimer ?? 45));
+    return url.toString();
+  };
+
+  const handleCopyShareLink = async (session: QuizSession, shareMessage: string) => {
+    const shareUrl = buildChallengeShareUrl(session);
+    const payload = `${shareMessage} ${shareUrl}`;
+    let copied = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(payload);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = payload;
+        textarea.setAttribute('readonly', '');
+        textarea.className = 'fixed -top-[9999px] -left-[9999px] opacity-0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+    trackAnalyticsEvent('share_click', {
+      method: 'copy_link',
+      topic: session.profile.topic,
+      level: session.profile.level || 1,
+      score: session.score
+    });
+    if (copied) {
+      setCopiedShareLink(true);
+      if (copiedShareTimeoutRef.current) {
+        clearTimeout(copiedShareTimeoutRef.current);
+      }
+      copiedShareTimeoutRef.current = setTimeout(() => {
+        setCopiedShareLink(false);
+      }, 3500);
+    }
+  };
+
+  useEffect(() => {
+    const initialPath = window.location.pathname || '/';
+    const initialScreen = resolveScreenFromPath(initialPath);
+    if (initialScreen !== AppScreen.ENTRY) {
+      setCurrentScreen(initialScreen);
+    }
+    trackAnalyticsEvent('landing_view', { path: initialPath });
+
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const rawTopic = params.get('topic')?.trim().slice(0, 160);
+      if (rawTopic) {
+        const rawSubject = params.get('subject')?.trim().slice(0, 100) || undefined;
+        const parsedLevel = Number(params.get('level'));
+        const safeLevel =
+          Number.isFinite(parsedLevel) && parsedLevel >= 1
+            ? Math.min(20, Math.round(parsedLevel))
+            : undefined;
+        const rawTimer = params.get('timer');
+        const allowedTimers = [0, 30, 45, 60];
+        let safeTimer: number | undefined;
+        if (rawTimer !== null && rawTimer !== '') {
+          const parsedTimer = Number(rawTimer);
+          if (allowedTimers.includes(parsedTimer)) {
+            safeTimer = parsedTimer;
+          }
+        }
+        pendingChallengeLinkRef.current = {
+          topic: rawTopic,
+          subject: rawSubject,
+          level: safeLevel,
+          timer: safeTimer
+        };
+        if (safeTimer !== undefined) {
+          setIndividualTimer(safeTimer);
+        }
+        trackAnalyticsEvent('friend_challenge_open', {
+          topic: rawTopic,
+          level: safeLevel || 1,
+          timer: safeTimer ?? 45
+        });
+      }
+    } catch { /* ignore query parsing errors */ }
+
+    const handlePopState = () => {
+      setMenuOpen(false);
+      setCurrentScreen(resolveScreenFromPath(window.location.pathname || '/'));
+      setLocationTick(t => t + 1);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      if (copiedShareTimeoutRef.current) {
+        clearTimeout(copiedShareTimeoutRef.current);
+      }
+    };
+  }, [resolveScreenFromPath, trackAnalyticsEvent]);
+
+  useEffect(() => {
+    if (authLoading || !pendingChallengeLinkRef.current) return;
+    const pending = pendingChallengeLinkRef.current;
+    pendingChallengeLinkRef.current = null;
+    setSelectedMaterialIds([]);
+    selectedMaterialIdsRef.current = [];
+    syncLocalUserProfile({
+      ...userRef.current,
+      topic: pending.topic,
+      ...(pending.subject ? { subject: pending.subject } : {}),
+      ...(pending.level ? { level: pending.level } : {})
+    });
+    if (pending.timer !== undefined) {
+      setIndividualTimer(pending.timer);
+    }
+    if (pending.timer !== undefined || (pending.level && pending.level > 1)) {
+      setShowAdvancedOptions(true);
+    }
+    setEntryMobileTab('profile');
+    setTimeout(() => {
+      document.getElementById('challenge-form')?.scrollIntoView({ behavior: 'smooth' });
+    }, 120);
+  }, [authLoading]);
+
+  useEffect(() => {
+    const setMeta = (selector: string, attr: 'name' | 'property', key: string, value: string) => {
+      let el = document.querySelector(selector);
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', value);
+    };
+
+    if (currentScreen === AppScreen.NOT_FOUND) {
+      document.title = NOT_FOUND_META.title;
+      setMeta('meta[name="description"]', 'name', 'description', NOT_FOUND_META.description);
+      setMeta('meta[name="robots"]', 'name', 'robots', 'noindex, follow');
+      setMeta('meta[property="og:title"]', 'property', 'og:title', NOT_FOUND_META.title);
+      setMeta('meta[property="og:description"]', 'property', 'og:description', NOT_FOUND_META.description);
+      setMeta('meta[name="twitter:title"]', 'name', 'twitter:title', NOT_FOUND_META.title);
+      setMeta('meta[name="twitter:description"]', 'name', 'twitter:description', NOT_FOUND_META.description);
+      const existingCanonical = document.querySelector('link[rel="canonical"]');
+      if (existingCanonical && existingCanonical.parentNode) {
+        existingCanonical.parentNode.removeChild(existingCanonical);
+      }
+      return;
+    }
+
+    const screenPathMap: Partial<Record<AppScreen, string>> = {
+      [AppScreen.ENTRY]: '/',
+      [AppScreen.SEO_PILOT]: '/topics/plot-structure-and-narrative',
+      [AppScreen.LEGAL_ABOUT]: '/about',
+      [AppScreen.LEGAL_PRIVACY]: '/privacy',
+      [AppScreen.LEGAL_TERMS]: '/terms',
+      [AppScreen.LEGAL_REWARDS]: '/rewards'
+    };
+    const mappedPath = screenPathMap[currentScreen];
+    const seoPage = getSeoPageByPath(mappedPath || '/') || getSeoPageByPath('/')!;
+    const currentPath = window.location.pathname || '/';
+    const currentSearch = window.location.search || '';
+    const isKnownCanonicalPath = Boolean(getSeoPageByPath(currentPath));
+    const isPublicScreen = Boolean(mappedPath);
+    const shouldIndex = isPublicScreen && isKnownCanonicalPath && !hasNonIndexableQuery(currentSearch);
+    const canonicalUrl = `${SITE_ORIGIN}${seoPage.path}`;
+    const robotsValue = shouldIndex ? 'index, follow' : 'noindex, follow';
+
+    document.title = seoPage.title;
+    setMeta('meta[name="description"]', 'name', 'description', seoPage.description);
+    setMeta('meta[name="robots"]', 'name', 'robots', robotsValue);
+    setMeta('meta[property="og:title"]', 'property', 'og:title', seoPage.title);
+    setMeta('meta[property="og:description"]', 'property', 'og:description', seoPage.description);
+    setMeta('meta[property="og:url"]', 'property', 'og:url', canonicalUrl);
+    setMeta('meta[name="twitter:title"]', 'name', 'twitter:title', seoPage.title);
+    setMeta('meta[name="twitter:description"]', 'name', 'twitter:description', seoPage.description);
+    setMeta('meta[name="twitter:url"]', 'name', 'twitter:url', canonicalUrl);
+
+    let canonicalEl = document.querySelector('link[rel="canonical"]');
+    if (!canonicalEl) {
+      canonicalEl = document.createElement('link');
+      canonicalEl.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonicalEl);
+    }
+    canonicalEl.setAttribute('href', canonicalUrl);
+  }, [currentScreen, locationTick]);
+
+
 
   return (
     <div className="min-h-screen text-on-background flex flex-col antialiased select-none pb-8 select-text">
@@ -3264,182 +3694,165 @@ export default function App() {
       </div>
 
       {/* Unified Global Header Controls */}
-      <header className="border-b border-white/10 px-4 md:px-6 py-3.5 flex flex-wrap justify-between items-center bg-surface/50 backdrop-blur-md sticky top-0 z-40 gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <GraduationCap className="w-8 h-8 text-primary flex-none" />
-          <div className="min-w-0">
-            <h1 className="text-xl md:text-2xl font-headline font-extrabold text-on-surface tracking-tighter italic truncate">ScholarEarn</h1>
-            <p className="text-[9px] uppercase tracking-widest text-primary/80 font-headline font-bold truncate">Academic Diagnosis Platform</p>
-          </div>
-        </div>
+      <header className="border-b border-white/10 px-3 md:px-6 py-2 md:py-3 flex flex-wrap justify-between items-center bg-surface/85 backdrop-blur-md sticky top-0 z-40 gap-x-2 gap-y-1.5">
+        <a
+          href="/"
+          className="flex items-center gap-1.5 md:gap-2.5 min-w-0 cursor-pointer text-left no-underline"
+          onClick={(e) => { e.preventDefault(); navigateToScreen(AppScreen.ENTRY, '/'); setEntryMobileTab('profile'); }}
+        >
+          <GraduationCap className="w-6 h-6 md:w-8 md:h-8 text-sky-400 flex-none" />
+          <span className="text-base md:text-2xl font-headline font-extrabold text-on-surface tracking-tighter italic truncate">ScholarEarn</span>
+        </a>
 
-        {/* Global HUD customisations on font scale and centered visual templates */}
-        <div className="flex items-center gap-2.5 flex-wrap">
-          {/* Display Font Size Controller */}
-          <div className="flex items-center bg-white/5 border border-white/10 rounded-xl p-1">
-            <button 
-              onClick={() => setFontSizeMode('normal')}
-              className={`px-3 py-1.5 rounded-lg text-[9px] font-headline font-extrabold uppercase transition-all ${fontSizeMode === 'normal' ? 'bg-primary text-on-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}`}
-              title="Normal font scale"
+        {/* Global Navigation & Menu */}
+        <nav aria-label="Primary navigation" className="flex items-center gap-1.5 md:gap-2 flex-wrap justify-end">
+          <div className="flex items-center gap-0.5 sm:gap-1 bg-white/5 border border-white/15 rounded-xl p-0.5 sm:p-1">
+            <button
+              type="button"
+              onClick={() => {
+                navigateToScreen(AppScreen.ENTRY, '/');
+                setEntryMobileTab('library');
+                setTimeout(() => document.getElementById('challenge-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+              }}
+              className="px-2 sm:px-2.5 md:px-3 py-1.5 rounded-lg text-[9.5px] sm:text-[10px] font-headline font-extrabold uppercase whitespace-nowrap transition-all text-on-surface hover:bg-white/10 cursor-pointer"
             >
-              Std Font
+              Topics
             </button>
-            <button 
-              onClick={() => setFontSizeMode('large')}
-              className={`px-3 py-1.5 rounded-lg text-[9px] font-headline font-extrabold uppercase transition-all ${fontSizeMode === 'large' ? 'bg-primary text-on-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}`}
-              title="Large font size scaling for tablets"
+            <button
+              type="button"
+              onClick={() => {
+                navigateToScreen(AppScreen.ENTRY, '/');
+                setEntryMobileTab('records');
+                setTimeout(() => document.getElementById('challenge-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+              }}
+              className="px-2 sm:px-2.5 md:px-3 py-1.5 rounded-lg text-[9.5px] sm:text-[10px] font-headline font-extrabold uppercase whitespace-nowrap transition-all text-on-surface hover:bg-white/10 cursor-pointer"
             >
-              Large
+              My Progress
             </button>
-            <button 
-              onClick={() => setFontSizeMode('tv')}
-              className={`px-3 py-1.5 rounded-lg text-[9px] font-headline font-extrabold uppercase transition-all ${fontSizeMode === 'tv' ? 'bg-primary text-on-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}`}
-              title="Mega font scaling for larger classroom TVs"
-            >
-              TV / Mega
-            </button>
-          </div>
-
-          {/* Centering Layout Controller */}
-          <div className="flex items-center bg-white/5 border border-white/10 rounded-xl p-1">
-            <button 
-              onClick={() => setScreenViewMode('standard')}
-              className={`p-1.5 rounded-lg transition-all ${screenViewMode === 'standard' ? 'bg-secondary text-on-secondary' : 'text-on-surface-variant'}`}
-              title="Centered Focused Box layout"
-            >
-              <Laptop className="w-4 h-4" />
-            </button>
-            <button 
-              onClick={() => setScreenViewMode('presentation')}
-              className={`p-1.5 rounded-lg transition-all ${screenViewMode === 'presentation' ? 'bg-secondary text-on-secondary' : 'text-on-surface-variant'}`}
-              title="Full width classroom TV Presentation mode"
-            >
-              <Monitor className="w-4 h-4" />
-            </button>
-            <button 
-              onClick={() => setScreenViewMode('mobile')}
-              className={`p-1.5 rounded-lg transition-all ${screenViewMode === 'mobile' ? 'bg-secondary text-on-secondary' : 'text-on-surface-variant'}`}
-              title="Simulated Mobile Layout view"
-            >
-              <Smartphone className="w-4 h-4" />
-            </button>
+            <div className="relative">
+              <button
+                type="button"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen(!menuOpen)}
+                className="px-2 sm:px-2.5 md:px-3 py-1.5 rounded-lg text-[9.5px] sm:text-[10px] font-headline font-extrabold uppercase whitespace-nowrap transition-all bg-transparent text-slate-200 hover:bg-white/10 hover:text-white border border-white/25 flex items-center gap-1 cursor-pointer"
+              >
+                <Menu className="w-3.5 h-3.5" />
+                <span>Menu</span>
+              </button>
+              {menuOpen && (
+                <div className="absolute right-0 mt-2 w-60 bg-[#131c31] border border-white/20 rounded-2xl shadow-2xl p-3.5 z-50 space-y-3 text-xs text-left">
+                  <div className="space-y-1.5">
+                    <p className="text-[10px] uppercase font-headline font-bold text-slate-300 tracking-wider">Text Size</p>
+                    <div className="flex gap-1">
+                      <button type="button" onClick={() => setFontSizeMode('normal')} className={`flex-1 py-1.5 rounded-lg text-[10px] font-bold cursor-pointer ${fontSizeMode === 'normal' ? 'bg-primary text-white' : 'bg-white/10 text-slate-200 hover:bg-white/15'}`}>Std</button>
+                      <button type="button" onClick={() => setFontSizeMode('large')} className={`flex-1 py-1.5 rounded-lg text-[10px] font-bold cursor-pointer ${fontSizeMode === 'large' ? 'bg-primary text-white' : 'bg-white/10 text-slate-200 hover:bg-white/15'}`}>Large</button>
+                      <button type="button" onClick={() => setFontSizeMode('tv')} className={`flex-1 py-1.5 rounded-lg text-[10px] font-bold cursor-pointer ${fontSizeMode === 'tv' ? 'bg-primary text-white' : 'bg-white/10 text-slate-200 hover:bg-white/15'}`}>TV</button>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <p className="text-[10px] uppercase font-headline font-bold text-slate-300 tracking-wider">Device Display</p>
+                    <div className="flex gap-1">
+                      <button type="button" onClick={() => setScreenViewMode('mobile')} className={`flex-1 py-1.5 rounded-lg text-[10px] font-bold cursor-pointer ${screenViewMode === 'mobile' ? 'bg-secondary text-white' : 'bg-white/10 text-slate-200 hover:bg-white/15'}`}>Mobile</button>
+                      <button type="button" onClick={() => setScreenViewMode('standard')} className={`flex-1 py-1.5 rounded-lg text-[10px] font-bold cursor-pointer ${screenViewMode === 'standard' ? 'bg-secondary text-white' : 'bg-white/10 text-slate-200 hover:bg-white/15'}`}>Standard</button>
+                      <button type="button" onClick={() => setScreenViewMode('presentation')} className={`flex-1 py-1.5 rounded-lg text-[10px] font-bold cursor-pointer ${screenViewMode === 'presentation' ? 'bg-secondary text-white' : 'bg-white/10 text-slate-200 hover:bg-white/15'}`}>TV Mode</button>
+                    </div>
+                  </div>
+                  <div className="pt-2 border-t border-white/10 space-y-1">
+                    <p className="text-[10px] uppercase font-headline font-bold text-slate-400 tracking-wider pb-0.5">Teachers &amp; Classroom</p>
+                    <button
+                      type="button"
+                      onClick={() => { setMenuOpen(false); setScreenViewMode('presentation'); launchClassroomBattleSetup(); }}
+                      className="w-full text-left py-1.5 px-2 rounded-lg text-amber-300 hover:bg-white/10 font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Users className="w-3.5 h-3.5" /> Classroom TV Mode / Battle
+                    </button>
+                  </div>
+                  <div className="pt-2 border-t border-white/10 space-y-1">
+                    <a href="/topics/plot-structure-and-narrative" onClick={(e) => { e.preventDefault(); navigateToScreen(AppScreen.SEO_PILOT, '/topics/plot-structure-and-narrative'); }} className="block w-full text-left py-1 px-2 rounded-lg text-sky-300 hover:bg-white/10 font-bold cursor-pointer">Pilot Topic Guide</a>
+                    <a href="/about" onClick={(e) => { e.preventDefault(); navigateToScreen(AppScreen.LEGAL_ABOUT, '/about'); }} className="block w-full text-left py-1 px-2 rounded-lg text-slate-200 hover:bg-white/10 cursor-pointer">About ScholarEarn</a>
+                    <a href="/rewards" onClick={(e) => { e.preventDefault(); navigateToScreen(AppScreen.LEGAL_REWARDS, '/rewards'); }} className="block w-full text-left py-1 px-2 rounded-lg text-slate-200 hover:bg-white/10 cursor-pointer">Rewards Rules</a>
+                    <a href="/privacy" onClick={(e) => { e.preventDefault(); navigateToScreen(AppScreen.LEGAL_PRIVACY, '/privacy'); }} className="block w-full text-left py-1 px-2 rounded-lg text-slate-200 hover:bg-white/10 cursor-pointer">Privacy Policy</a>
+                    <a href="/terms" onClick={(e) => { e.preventDefault(); navigateToScreen(AppScreen.LEGAL_TERMS, '/terms'); }} className="block w-full text-left py-1 px-2 rounded-lg text-slate-200 hover:bg-white/10 cursor-pointer">Terms of Use</a>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Firebase Authentication HUD Button */}
           {authLoading ? (
-            <RefreshCw className="w-5 h-5 text-on-surface-variant animate-spin" />
+            <RefreshCw className="w-4 h-4 text-slate-300 animate-spin" />
           ) : currentUser ? (
-            <div className="flex items-center gap-2 bg-white/5 border border-white/10 p-1.5 rounded-xl text-xs">
-              <span className="text-on-surface font-body font-bold hidden md:inline">
-                {currentUser.isAnonymous ? 'Guest Learner' : (currentUser.displayName || currentUser.email)}
+            <div className="flex items-center gap-1.5 bg-white/5 border border-white/15 px-2 py-1 rounded-xl text-xs">
+              <span className="text-on-surface font-body font-bold text-[11px] hidden sm:inline">
+                {currentUser.isAnonymous ? 'Guest' : (currentUser.displayName || currentUser.email)}
               </span>
               {currentUser.isAnonymous && (
                 <button
                   onClick={handleGoogleLogin}
                   type="button"
-                  className="px-2.5 py-1 bg-primary/15 border border-primary/30 hover:bg-primary/25 text-primary rounded-lg font-headline font-extrabold text-[9px] uppercase tracking-wider transition-colors"
-                  title="Link Google account to keep progress across devices"
+                  className="px-2 py-1 bg-sky-500/20 border border-sky-400/30 hover:bg-sky-500/30 text-sky-200 rounded-lg font-headline font-extrabold text-[10px] uppercase tracking-wider transition-colors cursor-pointer"
+                  title="Sign in with Google to save levels"
                 >
-                  Google Join
+                  Save
                 </button>
               )}
               <button 
+                type="button"
                 onClick={async () => {
                   await logout();
-                  setCurrentScreen(AppScreen.ENTRY);
+                  navigateToScreen(AppScreen.ENTRY, '/');
                 }} 
-                className="text-error/80 hover:text-error p-1 rounded-lg"
+                className="text-rose-300 hover:text-rose-200 p-1 rounded-lg cursor-pointer"
                 title="Sign Out"
+                aria-label="Sign out"
               >
-                <LogOut className="w-4 h-4" />
+                <LogOut className="w-3.5 h-3.5" />
               </button>
             </div>
-          ) : (
-            <div className="flex items-center gap-1.5">
-              <button 
-                onClick={handleGoogleLogin}
-                className="px-3.5 py-1.5 bg-primary/10 border border-primary/20 hover:bg-primary/20 text-on-surface rounded-xl font-headline font-extrabold text-[9px] uppercase tracking-wider transition-colors"
-                title="Sign in with your Google account"
-              >
-                Google Join
-              </button>
-              <button 
-                onClick={handleAnonymousLogin}
-                className="px-3.5 py-1.5 bg-white/5 border border-white/10 hover:bg-white/10 text-on-surface-variant font-headline font-extrabold text-[9px] uppercase tracking-wider rounded-xl transition-colors"
-                title="Instantly sign in as a guest with 1 tap (Highly recommended inside iframe preview)"
-              >
-                Guest Join
-              </button>
-            </div>
-          )}
-        </div>
+          ) : null}
+        </nav>
       </header>
 
-      {/* Subtle Guest Mode Local-Storage Notice */}
+      {/* Subtle Guest Mode Notice */}
       {!authLoading && currentUser?.isAnonymous && currentScreen !== AppScreen.QUIZ && (
         <div className="max-w-4xl mx-auto w-full px-4 md:px-6 pt-3">
-          <div className="bg-white/5 border border-white/10 px-4 py-2.5 rounded-2xl flex flex-wrap items-center justify-between gap-2.5 text-xs">
-            <div className="flex items-center gap-2 text-on-surface-variant">
-              <Info className="w-4 h-4 text-primary flex-none" />
-              <span className="font-body text-[11px] leading-snug">
-                Guest Mode: Your progress and Mistake Ledger are saved locally in this browser. Sign in with Google Join to keep your progress across devices.
+          <div className="bg-white/5 border border-white/15 px-4 py-2.5 rounded-2xl flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            <div className="flex items-center gap-2 text-slate-200">
+              <Info className="w-4 h-4 text-sky-400 flex-none" />
+              <span className="font-body text-xs leading-snug">
+                Free to try. Login only to save progress. Progress is saved locally in this browser.
               </span>
             </div>
             <button
               type="button"
               onClick={handleGoogleLogin}
-              className="px-3 py-1.5 bg-primary/15 border border-primary/30 hover:bg-primary/25 text-primary rounded-xl font-headline font-extrabold text-[9px] uppercase tracking-wider transition-colors flex-none cursor-pointer"
+              className="px-3 py-1.5 bg-sky-500/20 border border-sky-400/30 hover:bg-sky-500/30 text-sky-200 rounded-xl font-headline font-extrabold text-[10px] uppercase tracking-wider transition-colors flex-none cursor-pointer"
             >
-              Sign in with Google Join
+              Sign in with Google
             </button>
           </div>
         </div>
       )}
 
-      {/* Dynamic Sandbox Auth Error Handler Banner */}
       {authError && (
-        <div className="max-w-4xl mx-auto w-full px-4 md:px-6 pt-4">
-          <motion.div 
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="bg-surface-container-highest/90 border border-secondary/30 p-4 rounded-2xl shadow-xl flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 text-xs font-body"
-          >
-            <div className="flex items-start gap-3">
-              <div className="p-2 rounded-xl bg-secondary/15 text-secondary flex-none mt-0.5 animate-pulse">
-                <Info className="w-4 h-4" />
-              </div>
-              <div className="space-y-1 text-left">
-                <p className="font-headline font-extrabold text-on-surface text-sm">Preview Iframe Sandbox Warning</p>
-                <p className="text-on-surface-variant leading-relaxed">{authError}</p>
-              </div>
-            </div>
-            
-            <div className="flex items-center gap-2 justify-end flex-none">
-              <button 
-                onClick={handleAnonymousLogin}
-                className="px-3 py-2 bg-primary text-on-primary font-headline font-bold text-[9px] uppercase tracking-wider rounded-xl hover:bg-primary/90 active:scale-95 transition-all shadow-md"
-              >
-                Instant Guest Account
-              </button>
-              <button 
-                onClick={() => setAuthError(null)}
-                className="p-1.5 text-on-surface-variant hover:text-on-surface bg-white/5 rounded-xl border border-white/5 hover:border-white/10"
-                title="Dismiss warning"
-              >
-                <X className="w-4.5 h-4.5" />
-              </button>
-            </div>
-          </motion.div>
+        <div className="max-w-4xl mx-auto w-full px-4 md:px-6 pt-3">
+          <div className="bg-amber-500/15 border border-amber-400/35 px-4 py-2.5 rounded-2xl flex items-center justify-between gap-3 text-xs text-amber-100">
+            <span className="font-body leading-snug">{authError}</span>
+            <button type="button" onClick={() => setAuthError(null)} className="text-amber-200 hover:text-white cursor-pointer" aria-label="Dismiss notice">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Adaptive Screen Margins & Centered layouts based on configurations */}
+      {/* Adaptive Screen Margins */}
       <main className={`flex-1 flex flex-col justify-start transition-all duration-300 ${
         screenViewMode === 'standard' 
-          ? 'max-w-4xl mx-auto w-full px-4 md:px-6 pt-6' 
+          ? 'max-w-4xl mx-auto w-full px-3.5 md:px-6 pt-3 md:pt-6' 
           : screenViewMode === 'presentation'
             ? 'max-w-7xl mx-auto w-full px-6 pt-4'
-            : 'max-w-md mx-auto w-full px-4 pt-10'
+            : 'max-w-md mx-auto w-full px-3.5 pt-4'
       }`}>
         <AnimatePresence mode="wait">
           
@@ -3450,63 +3863,116 @@ export default function App() {
               initial={{ opacity: 0, y: 15 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -15 }}
-              className="w-full space-y-6 flex flex-col items-center"
+              className="w-full space-y-4 md:space-y-7 flex flex-col items-center pb-12"
             >
-              {/* Tip of the Day Banner */}
-              <div className="w-full max-w-2xl bg-amber-50/10 border border-amber-500/20 rounded-2xl p-3 flex items-start gap-3 shadow-lg">
-                <div className="bg-amber-500/20 p-2 rounded-xl flex-none">
-                  <Lightbulb className="w-5 h-5 text-amber-400" />
+              {/* LANDING HERO SECTION */}
+              <div className="text-center space-y-2.5 md:space-y-4 max-w-2xl mx-auto py-1 md:py-4">
+                <p className="text-[11px] md:text-xs font-headline font-black uppercase tracking-[0.2em] text-amber-300">
+                  TIMED TOPIC CHALLENGES
+                </p>
+                <h1 className="text-[1.65rem] leading-[1.12] sm:text-3xl md:text-5xl font-headline font-extrabold text-on-surface tracking-tight tv-text-shadow">
+                  Know the answer? Answer it faster.
+                </h1>
+                <p className="text-[13px] md:text-base font-body text-slate-200 leading-snug md:leading-relaxed max-w-xl mx-auto">
+                  Pick your exam topic. Beat the timer, clear levels, and earn badges. Train accuracy and speed together, so known answers do not cost you exam time.
+                </p>
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2 md:gap-3 pt-1 md:pt-2">
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      trackAnalyticsEvent('guest_start');
+                      if (!currentUser) {
+                        void handleAnonymousLogin();
+                      }
+                      setEntryMobileTab('profile');
+                      const scrollToForm = () => {
+                        document.getElementById('challenge-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      };
+                      scrollToForm();
+                      setTimeout(scrollToForm, 250);
+                    }}
+                    className="w-full sm:w-auto px-6 py-2.5 md:py-3.5 rounded-xl font-headline font-black tracking-wide text-xs bg-[#2563eb] hover:bg-[#1d4ed8] text-white shadow-xl flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Rocket className="w-4 h-4 text-amber-300" /> Play as Guest
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      void handleGoogleLogin();
+                    }}
+                    className="w-full sm:w-auto px-6 py-2.5 md:py-3.5 rounded-xl font-headline font-extrabold tracking-wide text-xs border-white/25 bg-white/5 hover:bg-white/15 hover:text-white text-slate-100 flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-sky-300" /> Continue with Google to save levels
+                  </Button>
                 </div>
-                <div>
-                  <h4 className="text-[10px] uppercase font-headline font-black text-amber-400 tracking-widest mb-0.5">Tip of the Day</h4>
-                  <p className="text-sm font-body text-amber-100/90 leading-snug">{tipOfTheDay}</p>
+
+                <p className="text-[11px] md:text-xs font-mono text-slate-300 tracking-wide">
+                  Instant score • Weak topics • Next level
+                </p>
+                <div className="space-y-0.5 text-[11px] font-body text-slate-300/95 leading-snug">
+                  <p>Free to try. Login only to save progress.</p>
+                  <p className="text-amber-200/95 font-semibold">Rewards are badges and points inside the app. No cash payment.</p>
                 </div>
               </div>
 
-              {/* Primary Navigation Tab Bar */}
-              <div className={`flex gap-1 p-1 bg-white/5 border border-white/10 rounded-2xl w-full max-w-2xl backdrop-blur-md`}>
+              {/* PLAYABLE SAMPLE QUESTION ("Try One Now") */}
+              <div className="w-full max-w-2xl">
+                <PlayableSampleQuestionCard
+                  onAnswered={handleSampleAnswered}
+                  onChooseTopic={() => {
+                    setEntryMobileTab('profile');
+                    const el = document.getElementById('challenge-form');
+                    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                />
+              </div>
+
+              {/* Primary Navigation Tab Bar (Topics, Play, My Progress) */}
+              <div id="challenge-form" className={`flex gap-1 p-1 bg-white/5 border border-white/10 rounded-2xl w-full max-w-2xl backdrop-blur-md scroll-mt-24`}>
                 <button
                   onClick={() => setEntryMobileTab('library')}
                   type="button"
-                  className={`flex-1 py-2.5 rounded-xl text-[10px] uppercase font-headline font-black flex items-center justify-center gap-1.5 transition-all ${
+                  className={`flex-1 py-2.5 rounded-xl text-[10px] uppercase font-headline font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                     entryMobileTab === 'library' 
                       ? 'bg-[#b45309] text-white shadow-md' 
                       : 'text-on-surface-variant hover:text-on-surface'
                   }`}
                 >
                   <BookOpen className="w-3.5 h-3.5" />
-                  <span>Library</span>
+                  <span>Topics</span>
                 </button>
                 <button
                   onClick={() => setEntryMobileTab('profile')}
                   type="button"
-                  className={`flex-1 py-2.5 rounded-xl text-[10px] uppercase font-headline font-black flex items-center justify-center gap-1.5 transition-all ${
+                  className={`flex-1 py-2.5 rounded-xl text-[10px] uppercase font-headline font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                     entryMobileTab === 'profile' 
                       ? 'bg-[#1e3a8a] text-white shadow-md' 
                       : 'text-on-surface-variant hover:text-on-surface'
                   }`}
                 >
                   <Rocket className="w-3.5 h-3.5 animate-pulse" />
-                  <span>Entrance</span>
+                  <span>Play</span>
                 </button>
                 <button
                   onClick={() => setEntryMobileTab('records')}
                   type="button"
-                  className={`flex-1 py-2.5 rounded-xl text-[10px] uppercase font-headline font-black flex items-center justify-center gap-1.5 transition-all ${
+                  className={`flex-1 py-2.5 rounded-xl text-[10px] uppercase font-headline font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                     entryMobileTab === 'records' 
                       ? 'bg-[#047857] text-white shadow-md' 
                       : 'text-on-surface-variant hover:text-on-surface'
                   }`}
                 >
                   <Trophy className="w-3.5 h-3.5" />
-                  <span>History</span>
+                  <span>My Progress</span>
                 </button>
               </div>
 
               {/* Focused Main Content Container */}
               <div className={`w-full max-w-2xl`}>
                 
-                {/* Column 1: Study Material Library (Left) */}
+                {/* Column 1: Study Material Library (Topics) */}
                 <div className={`${entryMobileTab === 'library' ? 'block' : 'hidden'} h-full w-full`}>
                   <StudyLibraryInlinePanel 
                     materials={materials}
@@ -3515,23 +3981,26 @@ export default function App() {
                     onClearSelection={clearMaterialSelection}
                     onAdd={handleAddNewMaterial}
                     onDelete={handleDeleteMaterial}
-                    onStartDiagnosticFromSelected={() => initiateDiagnosis(user.level || 1)}
+                    onStartDiagnosticFromSelected={() => {
+                      trackAnalyticsEvent('challenge_start', { topic: 'study_library', level: user.level || 1, source: 'study_library' });
+                      initiateDiagnosis(user.level || 1);
+                    }}
                     onStartClassroomFromSelected={launchClassroomBattleSetup}
                   />
                 </div>
 
-                {/* Column 2: Mastery Settings (Center) */}
+                {/* Column 2: Choose Your Challenge (Play) */}
                 <div className={`${entryMobileTab === 'profile' ? 'block' : 'hidden'} w-full`}>
-                  <div className="bg-[#faf6eb] text-[#1e293b] border border-[#e4dcc4] shadow-xl rounded-[2rem] p-5 md:p-6 space-y-4 relative overflow-hidden border-t-[10px] border-[#1e3a8a]">
-                    <div className="absolute top-0 right-0 w-20 h-20 bg-[#1e3a8a]/5 rounded-bl-[3rem] flex items-center justify-center border-l border-b border-[#e4dcc4]">
+                  <div className="bg-[#faf6eb] text-[#1e293b] border border-[#e4dcc4] shadow-xl rounded-[2rem] p-5 md:p-7 space-y-5 relative overflow-x-clip border-t-[10px] border-[#1e3a8a]">
+                    <div className="absolute top-0 right-0 w-20 h-20 bg-[#1e3a8a]/5 rounded-tr-[1.35rem] rounded-bl-[3rem] flex items-center justify-center border-l border-b border-[#e4dcc4]">
                       <Sparkles className="w-6 h-6 text-[#1e3a8a] animate-pulse" />
                     </div>
 
-                    <div className="flex items-center gap-2 border-b border-[#e4dcc4] pb-2">
-                      <GraduationCap className="w-5 h-5 text-[#1e3a8a]" />
+                    <div className="flex items-center gap-2 border-b border-[#e4dcc4] pb-3 pr-16">
+                      <GraduationCap className="w-6 h-6 text-[#1e3a8a] flex-none" />
                       <div>
-                        <h3 className="text-sm font-headline font-black text-[#1e3a8a] tracking-tight">Mastery Configurator</h3>
-                        <p className="text-[8px] text-[#7c755d] uppercase tracking-wider font-extrabold mt-0.5">Define Your Academic Objectives</p>
+                        <h2 className="text-base font-headline font-black text-[#1e3a8a] tracking-tight">Choose Your Challenge</h2>
+                        <p className="text-[9px] text-[#7c755d] uppercase tracking-wider font-extrabold mt-0.5">Step 1 of 2: Select Target Audience, Subject &amp; Topic</p>
                       </div>
                     </div>
 
@@ -3546,359 +4015,248 @@ export default function App() {
                         <button
                           type="button"
                           onClick={clearMaterialSelection}
-                          className="text-[9px] font-headline font-bold uppercase text-[#b45309] hover:underline flex-none"
+                          className="text-[9px] font-headline font-bold uppercase text-[#b45309] hover:underline flex-none cursor-pointer"
                         >
                           Clear
                         </button>
                       </div>
                     )}
 
-                    {/* Horizontal Stream Level Selector */}
-                    <div className="space-y-1.5">
-                      <label className="text-[9px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
-                        <GraduationCap className="w-3 h-3 text-[#1e3a8a]" /> Educational Stream Level
-                      </label>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {[
-                          { id: 'School', label: 'School (K-12)', icon: BookOpen },
-                          { id: 'College', label: 'College Degree', icon: GraduationCap },
-                          { id: 'Competitive', label: 'Competitive Exam', icon: Trophy },
-                          { id: 'Personal', label: 'Personal Study', icon: Sparkles }
-                        ].map(tab => {
-                          const Icon = tab.icon;
-                          const isSelected = (user.educationLevel || 'School') === tab.id;
-                          return (
-                            <button
-                              key={tab.id}
-                              type="button"
-                              onClick={() => {
-                                let defaultBoard = '';
-                                let defaultGrade = '';
-                                let defaultSubject = '';
-                                let defaultTopic = '';
-                                if (tab.id === 'School') {
-                                  defaultBoard = 'CBSE';
-                                  defaultGrade = '10';
-                                  defaultSubject = 'Science';
-                                  defaultTopic = 'Light - Reflection and Refraction';
-                                } else if (tab.id === 'College') {
-                                  defaultBoard = 'Computer Science & Engineering';
-                                  defaultGrade = 'Third Year';
-                                  defaultSubject = 'Artificial Intelligence';
-                                  defaultTopic = 'Neural Networks and Deep Learning';
-                                } else if (tab.id === 'Competitive') {
-                                  defaultBoard = 'UPSC Civil Services';
-                                  defaultGrade = 'Prelims Phase';
-                                  defaultSubject = 'Indian Polity & Constitution';
-                                  defaultTopic = 'Fundamental Rights';
-                                } else {
-                                  defaultBoard = 'Professional Level';
-                                  defaultGrade = 'Self-Paced';
-                                  defaultSubject = 'Creative Writing';
-                                  defaultTopic = 'Plot Structure and Narrative Arc';
-                                }
-                                updateAcademicConfig({
-                                  educationLevel: tab.id as any,
-                                  board: defaultBoard,
-                                  gradeLevel: defaultGrade,
-                                  subject: defaultSubject,
-                                  topic: defaultTopic
-                                });
-                              }}
-                              className={`flex items-center gap-1.5 p-2 rounded-xl border text-left transition-all ${
-                                isSelected 
-                                  ? 'bg-[#1e3a8a] border-[#1e3a8a] text-white shadow-md' 
-                                  : 'bg-[#fcfaf4] border-[#e4dcc4] text-[#7c755d] hover:bg-[#f5efe0]'
-                              }`}
-                            >
-                              <Icon className="w-3.5 h-3.5 flex-shrink-0" />
-                              <span className="text-[10px] font-headline font-extrabold truncate">{tab.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="space-y-3">
-                      {/* Name field */}
-                      <div className="space-y-1">
-                        <label className="text-[9px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
-                          <User className="w-3 h-3" /> Student Name
+                    {/* Visible Fields Only: I am preparing for (Stream), Subject, Topic */}
+                    <div className="space-y-4">
+                      {/* I am preparing for (Educational Stream Level) */}
+                      <div className="space-y-1.5">
+                        <label className="text-[10px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
+                          <GraduationCap className="w-3.5 h-3.5 text-[#1e3a8a]" /> I am preparing for
                         </label>
-                        <input 
-                          type="text" 
-                          value={user.name}
-                          onChange={e => syncLocalUserProfile({ ...user, name: e.target.value })}
-                          className="w-full px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-1 focus:ring-[#1e3a8a] font-bold"
-                          placeholder="Student Name / Nickname"
-                        />
-                      </div>
-
-                      {/* Syllabus / Board selection dropdown */}
-                      {(user.educationLevel || 'School') === 'School' && (
-                        <div className="space-y-1">
-                          <label className="text-[9px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
-                            <ShieldCheck className="w-3 h-3" /> Board Syllabus
-                          </label>
-                          <select
-                            value={user.board || 'CBSE'}
-                            onChange={e => updateAcademicConfig({ board: e.target.value })}
-                            className="w-full px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-1 focus:ring-[#1e3a8a] font-bold"
-                          >
-                            <option value="CBSE">CBSE Board (Academic Year 2026-2027)</option>
-                            <option value="ICSE">ICSE Board Standards</option>
-                            <option value="IGCSE">International IGCSE Syllabus</option>
-                            <option value="State Board">Indian State Board Curriculum</option>
-                          </select>
-                        </div>
-                      )}
-
-                      {(user.educationLevel || 'School') === 'College' && (
-                        <div className="space-y-1">
-                          <label className="text-[9px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
-                            <GraduationCap className="w-3 h-3" /> Degree stream
-                          </label>
-                          <input
-                            type="text"
-                            value={user.board || ''}
-                            onChange={e => updateAcademicConfig({ board: e.target.value })}
-                            placeholder="e.g. Computer Science, Medicine"
-                            className="w-full px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-1 focus:ring-[#1e3a8a] font-bold"
-                          />
-                        </div>
-                      )}
-
-                      {(user.educationLevel || 'School') === 'Competitive' && (
-                        <div className="space-y-1">
-                          <label className="text-[9px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
-                            <Trophy className="w-3 h-3" /> Target Exam
-                          </label>
-                          <input
-                            type="text"
-                            value={user.board || ''}
-                            onChange={e => updateAcademicConfig({ board: e.target.value })}
-                            placeholder="e.g. UPSC, IIT JEE, NEET"
-                            className="w-full px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-1 focus:ring-[#1e3a8a] font-bold"
-                          />
-                        </div>
-                      )}
-
-                      {(user.educationLevel || 'School') === 'Personal' && (
-                        <div className="space-y-1">
-                          <label className="text-[9px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
-                            <Sparkles className="w-3 h-3" /> Skill Focus
-                          </label>
-                          <select
-                            value={user.board || 'Advanced Masterclass'}
-                            onChange={e => updateAcademicConfig({ board: e.target.value })}
-                            className="w-full px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-1 focus:ring-[#1e3a8a] font-bold"
-                          >
-                            <option value="Beginner Theory">Beginner Theory</option>
-                            <option value="Intermediate Applied">Intermediate Applied</option>
-                            <option value="Advanced Masterclass">Advanced Masterclass</option>
-                            <option value="Specialized Vocations">Specialized Practice</option>
-                          </select>
-                        </div>
-                      )}
-
-                      {/* Year or Grade selection & Board Pattern */}
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-                        <div className="space-y-1">
-                          <label className="text-[9px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
-                            <Shield className="w-3 h-3" /> Target Stage
-                          </label>
-                          {(user.educationLevel || 'School') === 'School' ? (
-                            <select
-                              value={user.gradeLevel}
-                              onChange={e => updateAcademicConfig({ gradeLevel: e.target.value })}
-                              className="w-full px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-1 focus:ring-[#1e3a8a] font-bold"
-                            >
-                              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(g => (
-                                <option key={g} value={String(g)}>Grade {g}</option>
-                              ))}
-                            </select>
-                          ) : (
-                            <input 
-                              type="text"
-                              value={user.gradeLevel}
-                              onChange={e => updateAcademicConfig({ gradeLevel: e.target.value })}
-                              className="w-full px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-1 focus:ring-[#1e3a8a] font-bold"
-                              placeholder="e.g. Grade 10, Final Year"
-                            />
-                          )}
-                        </div>
-
-                        <div className="space-y-1">
-                          <label className="text-[9px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
-                            <Lightbulb className="w-3 h-3 text-[#1e3a8a]" /> Learning Focus
-                          </label>
-                          <select
-                            value={user.focus}
-                            onChange={e => updateAcademicConfig({ focus: e.target.value as StudyFocus })}
-                            className="w-full px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-1 focus:ring-[#1e3a8a] font-bold"
-                          >
-                            <option value={StudyFocus.SYLLABUS}>Core Syllabus</option>
-                            <option value={StudyFocus.PATTERN}>Exam Pattern</option>
-                            <option value={StudyFocus.TOPICS}>Custom Subtopics</option>
-                          </select>
-                        </div>
-
-                        <div className="space-y-1">
-                          <label className="text-[9px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
-                            <FileText className="w-3 h-3 text-[#1e3a8a]" /> Board Pattern
-                          </label>
-                          <select
-                            value={user.boardPattern || 'Mixed Board Pattern'}
-                            onChange={e => updateAcademicConfig({ boardPattern: e.target.value })}
-                            className="w-full px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-1 focus:ring-[#1e3a8a] font-bold"
-                          >
-                            <option value="Mixed Board Pattern">Mixed Pattern</option>
-                            <option value="MCQ Focus">MCQ Only</option>
-                            <option value="Assertion-Reasoning Focus">Assertion-Reason</option>
-                            <option value="Case Study & Passage-Based Focus">Case-Based</option>
-                            <option value="Competency & Application Focus">Competency & Numerical</option>
-                          </select>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {[
+                            { id: 'Personal', label: 'Personal Study', icon: Sparkles },
+                            { id: 'School', label: 'School (K-12)', icon: BookOpen },
+                            { id: 'College', label: 'College Degree', icon: GraduationCap },
+                            { id: 'Competitive', label: 'Competitive Exam', icon: Trophy }
+                          ].map(tab => {
+                            const Icon = tab.icon;
+                            const isSelected = (user.educationLevel || 'Personal') === tab.id;
+                            return (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => {
+                                  let defaultBoard = 'Advanced Masterclass';
+                                  let defaultGrade = 'Self-Paced';
+                                  let defaultSubject = 'Creative Writing';
+                                  let defaultTopic = 'Plot Structure and Narrative';
+                                  if (tab.id === 'School') {
+                                    defaultBoard = 'CBSE';
+                                    defaultGrade = '10';
+                                    defaultSubject = 'Science';
+                                    defaultTopic = 'Light - Reflection and Refraction';
+                                  } else if (tab.id === 'College') {
+                                    defaultBoard = 'Computer Science';
+                                    defaultGrade = 'Third Year';
+                                    defaultSubject = 'Artificial Intelligence';
+                                    defaultTopic = 'Neural Networks and Deep Learning';
+                                  } else if (tab.id === 'Competitive') {
+                                    defaultBoard = 'UPSC';
+                                    defaultGrade = 'Prelims Phase';
+                                    defaultSubject = 'Indian Polity';
+                                    defaultTopic = 'Fundamental Rights';
+                                  }
+                                  updateAcademicConfig({
+                                    educationLevel: tab.id as any,
+                                    board: defaultBoard,
+                                    gradeLevel: defaultGrade,
+                                    subject: defaultSubject,
+                                    topic: defaultTopic
+                                  });
+                                }}
+                                className={`flex items-center gap-1.5 p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                                  isSelected 
+                                    ? 'bg-[#1e3a8a] border-[#1e3a8a] text-white shadow-md' 
+                                    : 'bg-[#fcfaf4] border-[#e4dcc4] text-[#7c755d] hover:bg-[#f5efe0]'
+                                }`}
+                              >
+                                <Icon className="w-4 h-4 flex-shrink-0" />
+                                <span className="text-[10px] font-headline font-extrabold truncate">{tab.label}</span>
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
 
-                      {/* Subject & Topic inputs */}
-                      <div className="grid grid-cols-2 gap-2">
+                      {/* Subject & Topic Full Width on Mobile */}
+                      <div className="space-y-3">
                         <div className="space-y-1">
-                          <label className="text-[9px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
-                            <HelpCircle className="w-3 h-3" /> Subject
+                          <label className="text-[10px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
+                            <HelpCircle className="w-3.5 h-3.5" /> Subject
                           </label>
                           <input 
                             type="text" 
                             value={user.subject}
                             onChange={e => updateAcademicConfig({ subject: e.target.value })}
-                            className="w-full px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-1 focus:ring-[#1e3a8a] font-bold"
-                            placeholder="Subject (e.g. Science)"
+                            className="w-full px-4 py-3 text-xs md:text-sm rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-2 focus:ring-[#1e3a8a] font-bold"
+                            placeholder="Subject (e.g. Creative Writing)"
                           />
                         </div>
 
                         <div className="space-y-1">
-                          <label className="text-[9px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
-                            <Sparkles className="w-3 h-3" /> Focus Topic
+                          <label className="text-[10px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
+                            <Sparkles className="w-3.5 h-3.5" /> Topic
                           </label>
                           <input 
                             type="text" 
                             value={user.topic}
                             onChange={e => updateAcademicConfig({ topic: e.target.value })}
-                            className="w-full px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-1 focus:ring-[#1e3a8a] font-bold"
-                            placeholder="Topic (e.g. Lenses)"
+                            className="w-full px-4 py-3 text-xs md:text-sm rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-2 focus:ring-[#1e3a8a] font-bold"
+                            placeholder="Topic (e.g. Plot Structure and Narrative)"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[10px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
+                            <User className="w-3.5 h-3.5" /> Student Name (Optional)
+                          </label>
+                          <input 
+                            type="text" 
+                            value={user.name}
+                            onChange={e => syncLocalUserProfile({ ...user, name: e.target.value })}
+                            className="w-full px-4 py-3 text-xs md:text-sm rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-2 focus:ring-[#1e3a8a] font-bold"
+                            placeholder="Enter your name or nickname"
                           />
                         </div>
                       </div>
 
-                      {/* Diagnostic Timer & Starting Level Selection */}
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2 items-end">
-                        <div className="space-y-1 md:col-span-2">
-                          <label className="text-[9px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
-                            <Clock className="w-3.5 h-3.5 text-[#1e3a8a]" /> Individual Diagnostic Timer
-                          </label>
-                          <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-                            {[
-                              { label: '45s', value: 45 },
-                              { label: '1 min', value: 60 },
-                              { label: '2 min', value: 120 },
-                              { label: '3 min', value: 180 },
-                              { label: 'No Time', value: 0 }
-                            ].map((opt) => (
-                              <button
-                                key={opt.value}
-                                type="button"
-                                onClick={() => setIndividualTimer(opt.value)}
-                                className={`flex-1 min-w-[46px] py-1.5 px-2 rounded-xl text-[10px] font-headline font-extrabold border transition-all ${
-                                  individualTimer === opt.value
-                                    ? 'bg-[#1e3a8a] border-[#1e3a8a] text-white shadow-md'
-                                    : 'bg-[#fcfaf4] border-[#e4dcc4] text-[#7c755d] hover:bg-[#f5efe0]'
+                      {/* Advanced Options Collapsed Accordion */}
+                      <div className="pt-2 border-t border-[#e4dcc4]">
+                        <button
+                          type="button"
+                          onClick={() => setShowAdvancedOptions(!showAdvancedOptions)}
+                          className="text-[10px] font-headline font-extrabold uppercase tracking-wider text-[#1e3a8a] hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                          <span>{showAdvancedOptions ? '▲ Hide Advanced Options (Board/Class, Timer, Start Level)' : '▼ Show Advanced Options (Board/Class, Timer, Start Level)'}</span>
+                        </button>
+
+                        {showAdvancedOptions && (
+                          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="space-y-3 pt-3">
+                            {(user.educationLevel || 'Personal') === 'School' && (
+                              <div className="grid grid-cols-2 gap-2">
+                                <div className="space-y-1">
+                                  <label className="text-[9px] font-headline font-extrabold uppercase text-[#7c755d]">Board</label>
+                                  <select
+                                    value={user.board || 'CBSE'}
+                                    onChange={e => updateAcademicConfig({ board: e.target.value })}
+                                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] font-bold"
+                                  >
+                                    <option value="CBSE">CBSE</option>
+                                    <option value="ICSE">ICSE</option>
+                                    <option value="IGCSE">IGCSE</option>
+                                    <option value="State Board">State Board</option>
+                                  </select>
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-[9px] font-headline font-extrabold uppercase text-[#7c755d]">Grade</label>
+                                  <select
+                                    value={user.gradeLevel}
+                                    onChange={e => updateAcademicConfig({ gradeLevel: e.target.value })}
+                                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] font-bold"
+                                  >
+                                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(g => (
+                                      <option key={g} value={String(g)}>Grade {g}</option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-headline font-extrabold uppercase text-[#7c755d]">Time per question</label>
+                                <select
+                                  value={individualTimer}
+                                  onChange={e => setIndividualTimer(Number(e.target.value))}
+                                  className="w-full px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] font-bold"
+                                >
+                                  <option value={45}>45 Seconds</option>
+                                  <option value={30}>30 Seconds</option>
+                                  <option value={60}>60 Seconds</option>
+                                  <option value={0}>Untimed Practice</option>
+                                </select>
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-headline font-extrabold uppercase text-[#7c755d]">Start level</label>
+                                <select
+                                  value={user.level || 1}
+                                  onChange={e => syncLocalUserProfile({ ...user, level: Number(e.target.value) || 1 })}
+                                  className="w-full px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] font-bold"
+                                >
+                                  {[1, 2, 3, 4, 5].map(lvl => (
+                                    <option key={lvl} value={lvl}>Level {lvl} ({getLevelDifficultyInfo(lvl).name})</option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+                          </motion.div>
+                        )}
+                      </div>
+
+                      {/* Level Journey (Your Level Journey) */}
+                      <div className="space-y-2 pt-3 border-t border-[#e4dcc4]">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-1.5">
+                            <Award className="w-4 h-4 text-[#b45309]" />
+                            <h3 className="text-[10px] font-headline font-black text-[#b45309] uppercase tracking-widest">Your Level Journey</h3>
+                          </div>
+                          <span className="text-[9px] font-mono font-bold text-[#7c755d]">Pass threshold: 3/5 correct to unlock next level</span>
+                        </div>
+                        <div className="grid grid-cols-5 gap-1.5">
+                          {[1, 2, 3, 4, 5].map(lvl => {
+                            const isUnlocked = lvl <= Math.max(user.highestLevel || 1, user.level || 1);
+                            const isCurrent = lvl === (user.level || 1);
+                            return (
+                              <div
+                                key={lvl}
+                                onClick={() => syncLocalUserProfile({ ...user, level: lvl })}
+                                className={`p-2.5 rounded-xl border text-center transition-all cursor-pointer ${
+                                  isCurrent
+                                    ? 'bg-[#1e3a8a] text-white border-[#1e3a8a] shadow-md ring-2 ring-[#1e3a8a]/30'
+                                    : isUnlocked
+                                      ? 'bg-amber-50 border-amber-300 text-amber-900'
+                                      : 'bg-slate-100 border-slate-200 text-slate-400 opacity-70'
                                 }`}
                               >
-                                {opt.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="space-y-1 pb-1">
-                          <label className="text-[9px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
-                            <Rocket className="w-3 h-3 text-[#1e3a8a]" /> Starting Level
-                          </label>
-                          <select
-                            value={user.level || 1}
-                            onChange={e => syncLocalUserProfile({ ...user, level: Number(e.target.value) || 1 })}
-                            className="w-full px-3 py-1.5 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-1 focus:ring-[#1e3a8a] font-bold"
-                          >
-                            {[1, 2, 3, 4, 5].map(lvl => (
-                              <option key={lvl} value={lvl}>
-                                Lv {lvl} · {getLevelDifficultyInfo(lvl).name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Badges & Milestones */}
-                    <div className="space-y-2 pt-2 border-t border-[#e4dcc4]">
-                      <div className="flex items-center gap-1.5">
-                        <Award className="w-4 h-4 text-[#b45309]" />
-                        <h4 className="text-[10px] font-headline font-black text-[#b45309] uppercase tracking-widest">Milestones & Badges</h4>
-                      </div>
-                      <div className="grid grid-cols-5 gap-1.5">
-                        {[
-                          { id: 'first-quiz', name: 'First Steps', desc: '1 Quiz', unlocked: user.totalQuizzes >= 1, icon: Play },
-                          { id: '10-quizzes', name: 'Quiz Master', desc: '10 Quizzes', unlocked: user.totalQuizzes >= 10, icon: BookOpen },
-                          { id: '100-points', name: 'Centurion', desc: '100 Mastery Pts', unlocked: user.totalPoints >= 100, icon: Sparkles },
-                          { id: 'level-5', name: 'Scholar', desc: 'Level 5', unlocked: Math.max(user.highestLevel || 1, user.level || 1) >= 5, icon: GraduationCap },
-                          { id: 'level-10', name: 'Elite', desc: 'Level 10', unlocked: Math.max(user.highestLevel || 1, user.level || 1) >= 10, icon: Trophy }
-                        ].map(b => {
-                          const Icon = b.icon;
-                          return (
-                            <div 
-                              key={b.id} 
-                              className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl border text-center transition-all ${
-                                b.unlocked 
-                                  ? 'bg-amber-50 border-amber-200 shadow-sm' 
-                                  : 'bg-slate-50/50 border-slate-200/50 opacity-60 grayscale'
-                              }`}
-                              title={b.desc}
-                            >
-                              <div className={`p-1 rounded-full mb-1 flex items-center justify-center ${b.unlocked ? 'bg-amber-100' : 'bg-slate-200'}`}>
-                                <Icon className={`w-3.5 h-3.5 ${b.unlocked ? 'text-amber-600' : 'text-slate-400'}`} />
+                                <p className="text-[9px] font-headline font-black uppercase">Lv {lvl}</p>
+                                <p className="text-[7px] font-bold mt-0.5 truncate">{isUnlocked ? (isCurrent ? 'Active' : 'Unlocked') : 'Locked'}</p>
                               </div>
-                              <span className={`text-[7px] font-headline font-black leading-tight truncate w-full px-0.5 ${b.unlocked ? 'text-amber-900' : 'text-slate-500'}`}>
-                                {b.name}
-                              </span>
-                            </div>
-                          )
-                        })}
+                            );
+                          })}
+                        </div>
+                        <p className="text-[8px] text-[#7c755d] italic">Earn badges and points inside the app. Unearned badges remain locked until level completion.</p>
                       </div>
-                    </div>
 
-                    {/* Integrated Launch buttons */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-2">
-                      <button 
-                        onClick={() => initiateDiagnosis(user.level || 1)}
-                        className="h-12 rounded-xl text-[10px] font-headline font-black uppercase tracking-wider bg-[#1e3a8a] hover:bg-[#172554] text-white flex items-center justify-center gap-1.5 transition-all shadow-md md:col-span-2 group"
+                      {/* Sticky Bottom Start Button */}
+                      <div
+                        data-testid="sticky-start-bar"
+                        className="sticky bottom-0 z-20 -mx-5 md:-mx-7 px-5 md:px-7 pt-3 pb-3 -mb-5 md:-mb-7 rounded-b-[2rem] border-t border-[#e4dcc4] bg-[#faf6eb]/95 backdrop-blur-sm"
                       >
-                        <Rocket className="w-3.5 h-3.5 animate-bounce text-amber-300" />
-                        <span>Start Diagnostic Level {user.level || 1}</span>
-                        <span className="text-[8px] bg-white/20 px-1.5 py-0.5 rounded font-mono font-bold ml-1 text-white/90">
-                          {getLevelDifficultyInfo(user.level || 1).name}
-                        </span>
-                      </button>
-                      <button 
-                        onClick={launchClassroomBattleSetup}
-                        className="h-12 rounded-xl text-[10px] font-headline font-black uppercase tracking-wider bg-[#b45309] hover:bg-[#92400e] text-white flex items-center justify-center gap-1.5 transition-all shadow-md md:col-span-1"
-                      >
-                        <Users className="w-3.5 h-3.5" /> Classroom Battle
-                      </button>
+                        <button 
+                          type="button"
+                          onClick={() => {
+                            trackAnalyticsEvent('challenge_start', { topic: user.topic, level: user.level || 1 });
+                            initiateDiagnosis(user.level || 1);
+                          }}
+                          className="w-full h-14 px-4 rounded-2xl text-[11px] sm:text-xs font-headline font-black uppercase tracking-wider bg-[#1e3a8a] hover:bg-[#172554] text-white flex items-center justify-center gap-2 transition-all shadow-xl shadow-[#1e3a8a]/30 cursor-pointer"
+                        >
+                          <Rocket className="w-4 h-4 animate-bounce text-amber-300 flex-none" />
+                          <span className="sm:hidden">Play Challenge · Level {user.level || 1}</span>
+                          <span className="hidden sm:inline truncate">Play Challenge (Level {user.level || 1} • {getLevelDifficultyInfo(user.level || 1).name})</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                {/* Column 3: Performance, Stats & History Logs (Right) */}
+                {/* Column 3: Performance, Stats & History Logs (My Progress) */}
                 <div className={`${entryMobileTab === 'records' ? 'block' : 'hidden'} h-full w-full`}>
                   <div className="bg-[#faf6eb] text-[#1e293b] border border-[#e4dcc4] shadow-xl rounded-[2rem] p-5 space-y-4 relative overflow-hidden border-t-[10px] border-[#047857] h-full flex flex-col justify-between">
                     <div className="space-y-4">
@@ -3906,7 +4264,7 @@ export default function App() {
                         <div className="flex items-center gap-2">
                           <Trophy className="w-4.5 h-4.5 text-[#047857]" />
                           <div>
-                            <h3 className="text-sm font-headline font-black text-[#047857] tracking-tight">Academic Records</h3>
+                            <h2 className="text-sm font-headline font-black text-[#047857] tracking-tight">My Progress</h2>
                             <p className="text-[8px] text-[#7c755d] uppercase tracking-wider font-extrabold mt-0.5">Accuracy, Mistake Ledger &amp; History</p>
                           </div>
                         </div>
@@ -3973,7 +4331,7 @@ export default function App() {
                             <button
                               type="button"
                               onClick={clearMistakeLedger}
-                              className="text-[8px] font-headline font-bold uppercase text-[#7c755d] hover:text-rose-700 underline"
+                              className="text-[8px] font-headline font-bold uppercase text-[#7c755d] hover:text-rose-700 underline cursor-pointer"
                             >
                               Clear
                             </button>
@@ -4015,7 +4373,7 @@ export default function App() {
                         <p className="text-[9px] uppercase font-headline font-extrabold text-[#7c755d] tracking-widest">Diagnostic logs ({user.testHistory?.length || 0})</p>
                         <div className="space-y-2 max-h-[140px] overflow-y-auto pr-0.5 no-scrollbar">
                           {user.testHistory && user.testHistory.length > 0 ? (
-                            user.testHistory.slice().reverse().map((record, i) => (
+                            user.testHistory.map((record, i) => (
                               <div key={i} className="p-2.5 rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] flex items-center justify-between transition-all hover:bg-[#f5efe0]">
                                 <div className="min-w-0 flex-1">
                                   <p className="text-[11px] font-headline font-extrabold text-[#1e3a8a] truncate uppercase tracking-tight">
@@ -4040,7 +4398,7 @@ export default function App() {
 
                     <button 
                       onClick={() => setCurrentScreen(AppScreen.PROGRESS)}
-                      className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-[#1e293b] border border-slate-200 font-headline font-extrabold text-[9px] uppercase tracking-wider rounded-xl transition-all shadow-sm mt-4 flex items-center justify-center gap-1.5"
+                      className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-[#1e293b] border border-slate-200 font-headline font-extrabold text-[9px] uppercase tracking-wider rounded-xl transition-all shadow-sm mt-4 flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <FileText className="w-3.5 h-3.5 text-[#1e293b]" /> Full Score Ledger
                     </button>
@@ -4049,13 +4407,19 @@ export default function App() {
 
               </div>
 
-              {/* Support & Contact Footer */}
-              <div className="pt-4 text-center pb-8">
-                <p className="text-[10px] text-on-surface-variant font-headline uppercase tracking-widest font-bold">
-                  Facing any issues or have an appreciation? <a href="mailto:alsamy36@gmail.com" className="text-primary hover:underline hover:text-primary/80 transition-colors inline-flex items-center gap-1"><Info className="w-3 h-3" /> Contact Us</a>
+              {/* Footer with Legal Links & Pilot Page Link */}
+              <footer className="pt-6 border-t border-white/10 w-full max-w-2xl text-center space-y-2 pb-4">
+                <nav aria-label="Footer navigation" className="flex flex-wrap justify-center gap-4 text-xs font-headline font-bold text-slate-300">
+                  <a href="/topics/plot-structure-and-narrative" onClick={(e) => { e.preventDefault(); navigateToScreen(AppScreen.SEO_PILOT, '/topics/plot-structure-and-narrative'); }} className="hover:text-sky-300 transition-colors cursor-pointer">Pilot Topic Guide</a>
+                  <a href="/about" onClick={(e) => { e.preventDefault(); navigateToScreen(AppScreen.LEGAL_ABOUT, '/about'); }} className="hover:text-sky-300 transition-colors cursor-pointer">About</a>
+                  <a href="/privacy" onClick={(e) => { e.preventDefault(); navigateToScreen(AppScreen.LEGAL_PRIVACY, '/privacy'); }} className="hover:text-sky-300 transition-colors cursor-pointer">Privacy</a>
+                  <a href="/terms" onClick={(e) => { e.preventDefault(); navigateToScreen(AppScreen.LEGAL_TERMS, '/terms'); }} className="hover:text-sky-300 transition-colors cursor-pointer">Terms</a>
+                  <a href="/rewards" onClick={(e) => { e.preventDefault(); navigateToScreen(AppScreen.LEGAL_REWARDS, '/rewards'); }} className="hover:text-sky-300 transition-colors cursor-pointer">Rewards Rules</a>
+                </nav>
+                <p className="text-[11px] text-slate-400">
+                  © 2026 ScholarEarn. Know the answer? Answer it faster. <a href="mailto:alsamy36@gmail.com" className="text-sky-300 hover:underline">alsamy36@gmail.com</a>
                 </p>
-                <p className="text-[8px] text-on-surface-variant/60 mt-1">alsamy36@gmail.com</p>
-              </div>
+              </footer>
             </motion.div>
           )}
 
@@ -4104,20 +4468,20 @@ export default function App() {
               <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 border-b border-white/10 pb-4">
                 <div className="min-w-0 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-sm font-headline font-extrabold text-primary uppercase tracking-widest italic flex items-center gap-1.5">
+                    <h3 className="text-sm font-headline font-extrabold text-sky-300 uppercase tracking-widest italic flex items-center gap-1.5">
                       {classroomSession ? (
                         <>
-                          <Users className="w-4 h-4 text-secondary" />
+                          <Users className="w-4 h-4 text-amber-300" />
                           <span>Classroom Battle Arena</span>
                         </>
                       ) : (
                         <>
-                          <Rocket className="w-4 h-4 text-primary" />
+                          <Rocket className="w-4 h-4 text-sky-300" />
                           <span>Active Diagnostic Level {activeLevelDisplay}</span>
                         </>
                       )}
                     </h3>
-                    <span className="text-[9px] px-2 py-0.5 rounded-full font-mono font-bold bg-primary/10 text-primary border border-primary/20">
+                    <span className="text-[9px] px-2 py-0.5 rounded-full font-mono font-bold bg-sky-500/20 text-sky-200 border border-sky-400/35">
                       {getLevelDifficultyInfo(activeLevelDisplay).name} Difficulty
                     </span>
                   </div>
@@ -4223,7 +4587,7 @@ export default function App() {
                           ? startClassroomSession(quizError.groups, quizError.timerDuration ?? 45)
                           : initiateDiagnosis(quizError.pendingLevel)
                       }
-                      className="px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 text-on-primary font-headline font-extrabold text-[10px] uppercase tracking-wider flex items-center gap-1.5 shadow-md cursor-pointer"
+                      className="px-4 py-2 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white font-headline font-extrabold text-[10px] uppercase tracking-wider flex items-center gap-1.5 shadow-md cursor-pointer"
                     >
                       <RefreshCw className="w-3.5 h-3.5" /> Retry
                     </button>
@@ -4246,7 +4610,7 @@ export default function App() {
                       onClick={handleResetToMenu}
                       className="px-3 py-2 rounded-xl text-on-surface-variant hover:text-on-surface font-headline font-bold text-[10px] uppercase tracking-wider cursor-pointer"
                     >
-                      Return to Configurator
+                      Choose Another Topic
                     </button>
                   </div>
                 </div>
@@ -4261,19 +4625,19 @@ export default function App() {
                     
                     {/* Main Question Text Card */}
                     <div className="bg-surface-container-lowest/80 glass-card p-6 md:p-7 rounded-2xl border border-white/10 relative overflow-hidden flex flex-col justify-between gap-5 shadow-xl">
-                      <div className={`absolute left-0 top-0 h-full w-2 ${currentQuestions[currentQuestionIndex].type === QuestionType.WORD_PROBLEM ? 'bg-tertiary' : 'bg-primary'}`} />
+                      <div className={`absolute left-0 top-0 h-full w-2 ${currentQuestions[currentQuestionIndex].type === QuestionType.WORD_PROBLEM ? 'bg-tertiary' : 'bg-sky-500'}`} />
                       
                       <div className="flex justify-between items-start gap-3">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className={`text-[10px] font-headline font-extrabold uppercase tracking-widest px-2.5 py-1 rounded-md ${
-                            currentQuestions[currentQuestionIndex].type === QuestionType.WORD_PROBLEM ? 'bg-tertiary/15 text-tertiary border border-tertiary/20' : 'bg-primary/15 text-primary border border-primary/20'
+                            currentQuestions[currentQuestionIndex].type === QuestionType.WORD_PROBLEM ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/35' : 'bg-sky-500/20 text-sky-200 border border-sky-400/35'
                           }`}>
                             {currentQuestions[currentQuestionIndex].type || 'Question'}
                           </span>
                           {(currentQuestions[currentQuestionIndex].chapterTag || currentQuestions[currentQuestionIndex].topicTag) && (
                             <span
                               data-testid="syllabus-chapter-tag"
-                              className="text-[10px] font-mono font-bold px-2.5 py-1 rounded-md bg-secondary/10 text-secondary border border-secondary/20"
+                              className="text-[10px] font-mono font-bold px-2.5 py-1 rounded-md bg-amber-500/20 text-amber-200 border border-amber-400/35"
                             >
                               {currentQuestions[currentQuestionIndex].chapterTag || currentQuestions[currentQuestionIndex].topicTag}
                             </span>
@@ -4570,18 +4934,44 @@ export default function App() {
                 /* Non-blocking placeholder card while first question is streaming */
                 <div className="bg-surface-container-lowest/80 glass-card p-8 md:p-10 rounded-3xl border border-white/10 text-center space-y-5 flex flex-col items-center justify-center my-4">
                   <div className="relative">
-                    <div className="w-16 h-16 border-4 border-primary/20 border-t-primary rounded-full animate-spin" />
-                    <Sparkles className="w-7 h-7 text-primary absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 animate-bounce" />
+                    <div className="w-16 h-16 border-4 border-sky-500/20 border-t-sky-400 rounded-full animate-spin" />
+                    <Sparkles className="w-7 h-7 text-sky-300 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 animate-bounce" />
                   </div>
                   <div className="space-y-2 max-w-md">
                     <h3 className="text-lg font-headline font-black text-on-surface italic">Generating Question {currentQuestionIndex + 1}...</h3>
-                    <p className="text-xs text-on-surface-variant font-body">
+                    <p className="text-xs text-slate-300 font-body">
                       Synthesizing Question {currentQuestionIndex + 1} for {activeTopicDisplay}. It will become interactive as soon as it loads.
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 text-[10px] font-headline font-extrabold uppercase text-primary/90 bg-primary/10 border border-primary/20 px-3 py-1.5 rounded-xl">
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-primary" />
+                  <div className="flex items-center gap-2 text-[10px] font-headline font-extrabold uppercase text-sky-200 bg-sky-500/10 border border-sky-400/25 px-3 py-1.5 rounded-xl">
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-sky-300" />
                     <span>{currentQuestions.length} of 5 Questions Ready</span>
+                  </div>
+                </div>
+              ) : !quizError ? (
+                <div
+                  data-testid="quiz-empty-fallback"
+                  className="bg-surface-container-lowest/80 glass-card p-8 rounded-3xl border border-white/15 text-center space-y-4 flex flex-col items-center justify-center my-4"
+                >
+                  <h3 className="text-lg font-headline font-extrabold text-on-surface">Unable to Load Questions</h3>
+                  <p className="text-xs font-body text-slate-300 max-w-md">
+                    No question is currently available. Please tap Retry to generate a fresh set, or pick another topic.
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => initiateDiagnosis(activeQuiz?.profile.level || user.level || 1)}
+                      className="px-4 py-2 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white font-headline font-extrabold text-[10px] uppercase tracking-wider flex items-center gap-1.5 shadow-md cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" /> Retry
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResetToMenu}
+                      className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-slate-200 font-headline font-extrabold text-[10px] uppercase tracking-wider cursor-pointer"
+                    >
+                      Choose Another Topic
+                    </button>
                   </div>
                 </div>
               ) : null}
@@ -4590,132 +4980,273 @@ export default function App() {
           })()}
 
           {/* RESULTS CARD FOR SINGLE PARTICIPANTS */}
-          {currentScreen === AppScreen.RESULTS && activeQuiz && (
+          {currentScreen === AppScreen.RESULTS && activeQuiz && (() => {
+            const totalQ = Math.max(1, activeQuiz.questions.length);
+            const accuracyPct = Math.round((activeQuiz.score / totalQ) * 100);
+            const passThreshold = Math.max(1, Math.ceil(totalQ * 0.6));
+            const passedLevel = activeQuiz.score >= passThreshold;
+            const completedLevel = activeQuiz.profile.level || 1;
+            const timerLimit = activeQuiz.questionTimer ?? individualTimer ?? 45;
+            const validTimes = (activeQuiz.answerTimes || []).filter((t): t is number => typeof t === 'number' && t >= 0);
+            const avgTimeSec = validTimes.length > 0
+              ? Math.round(validTimes.reduce((sum, t) => sum + t, 0) / validTimes.length)
+              : 0;
+            const speedFeedback = getSpeedAccuracyFeedback(passedLevel, avgTimeSec || (timerLimit || 30), timerLimit);
+            const speedBadgeClasses: Record<typeof speedFeedback.tone, string> = {
+              emerald: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40',
+              amber: 'bg-amber-500/20 text-amber-200 border-amber-400/40',
+              sky: 'bg-sky-500/20 text-sky-200 border-sky-400/40',
+              rose: 'bg-rose-500/20 text-rose-200 border-rose-400/40'
+            };
+
+            const weakTopics = Array.from(
+              new Set(
+                activeQuiz.questions
+                  .filter((q, idx) => activeQuiz.userAnswers[idx] !== q.correctIndex)
+                  .map(q => q.topicTag || q.chapterTag || activeQuiz.profile.topic)
+                  .filter(Boolean)
+              )
+            );
+
+            const shareUrl = buildChallengeShareUrl(activeQuiz);
+            const shareMessage = `I scored ${activeQuiz.score}/${totalQ} (${speedFeedback.label}) on "${activeQuiz.profile.topic}" Level ${completedLevel} in ScholarEarn. Can you beat my speed?`;
+            const whatsappHref = `https://wa.me/?text=${encodeURIComponent(`${shareMessage} ${shareUrl}`)}`;
+            const subtitle = activeQuiz.profile.educationLevel === 'School'
+              ? `Grade ${activeQuiz.profile.gradeLevel} · ${activeQuiz.profile.subject} · ${activeQuiz.profile.topic}`
+              : `${activeQuiz.profile.subject} · ${activeQuiz.profile.topic}`;
+
+            return (
             <motion.div 
               key="quiz_outcome"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="w-full text-center space-y-6 py-6"
+              className="w-full max-w-2xl mx-auto text-center space-y-6 py-4"
             >
               <div className="space-y-2">
-                <div className="flex justify-center">
-                  <motion.div 
-                    initial={{ scale: 0 }}
-                    animate={{ scale: 1 }}
-                    transition={{ type: "spring", stiffness: 200, damping: 15 }}
+                <p className="text-[11px] uppercase font-headline font-bold text-sky-300 tracking-widest">
+                  {subtitle} · Level {completedLevel}
+                </p>
+                <h1 className="text-3xl md:text-4xl font-headline font-extrabold text-on-surface tracking-tight tv-text-shadow">
+                  {passedLevel ? 'Level Cleared' : 'Almost There'}
+                </h1>
+                {!passedLevel && !activeQuiz.isMistakeRetry && (
+                  <p className="text-sm font-body font-semibold text-amber-200">
+                    Score {passThreshold}/{totalQ} to unlock next level.
+                  </p>
+                )}
+                <div className="pt-1 flex justify-center">
+                  <span
+                    data-testid="speed-accuracy-label"
+                    className={`inline-flex items-center gap-1.5 text-xs font-headline font-black uppercase tracking-wider px-3.5 py-1.5 rounded-xl border ${speedBadgeClasses[speedFeedback.tone]}`}
                   >
-                    <Rocket className="w-24 h-24 text-primary neon-glow-primary" />
-                  </motion.div>
+                    <Zap className="w-3.5 h-3.5" />
+                    <span>{speedFeedback.label}</span>
+                  </span>
                 </div>
-                <h2 className="text-3xl md:text-5xl font-headline font-extrabold text-on-surface tracking-tighter tv-text-shadow italic">Diagnostic Concluded!</h2>
-                <p className="text-[10px] uppercase font-headline font-bold text-primary tracking-[0.2em] italic">Grade {user.gradeLevel} Master Course Progress</p>
               </div>
 
-              <div className="bg-surface-container-lowest/80 glass-card p-6 md:p-10 rounded-[3rem] shadow-2xl border border-white/10 space-y-6">
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="bg-primary/10 border border-primary/25 rounded-2xl p-4 md:p-6 text-center">
-                    <p className="text-[10px] font-headline font-extrabold uppercase tracking-widest text-primary italic">Correct Evaluations</p>
-                    <p className="text-3xl md:text-5xl font-headline font-extrabold text-on-surface mt-1">{activeQuiz.score}<span className="text-xs md:text-lg text-primary/50">/{activeQuiz.questions.length}</span></p>
+              <div className="bg-surface-container-lowest/85 glass-card p-6 md:p-8 rounded-3xl shadow-2xl border border-white/15 space-y-5">
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="bg-white/5 border border-white/15 rounded-2xl p-3.5 md:p-4 text-center">
+                    <p className="text-[10px] font-headline font-extrabold uppercase tracking-wider text-sky-300">Score</p>
+                    <p className="text-2xl md:text-4xl font-headline font-extrabold text-on-surface mt-1">
+                      {activeQuiz.score}<span className="text-sm text-slate-400">/{totalQ}</span>
+                    </p>
+                    <p className="text-[10px] font-mono text-slate-300 mt-0.5">{accuracyPct}% accuracy</p>
                   </div>
-                  <div className="bg-tertiary/10 border border-tertiary/25 rounded-2xl p-4 md:p-6 text-center">
-                    <p className="text-[10px] font-headline font-extrabold uppercase tracking-widest text-tertiary italic">Diagnose Accrual</p>
-                    <p className="text-3xl md:text-5xl font-headline font-extrabold text-on-surface mt-1">+{activeQuiz.score * 10} pts</p>
+                  <div className="bg-white/5 border border-white/15 rounded-2xl p-3.5 md:p-4 text-center">
+                    <p className="text-[10px] font-headline font-extrabold uppercase tracking-wider text-amber-300">Avg Speed</p>
+                    <p className="text-2xl md:text-4xl font-headline font-extrabold text-on-surface mt-1">
+                      {validTimes.length > 0 ? `${avgTimeSec}s` : '—'}
+                    </p>
+                    <p className="text-[10px] font-mono text-slate-300 mt-0.5">
+                      {timerLimit > 0 ? `of ${timerLimit}s limit` : 'untimed'}
+                    </p>
                   </div>
-                </div>
-
-                {/* Progressive Level Stepper Banner */}
-                <div className="bg-gradient-to-r from-amber-500/10 via-primary/10 to-indigo-500/10 border border-amber-500/20 rounded-2xl p-4 md:p-5 text-left flex flex-col md:flex-row items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center flex-none">
-                      <Trophy className="w-6 h-6 text-amber-400" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-headline font-black text-amber-400 uppercase tracking-wider">
-                          Level {activeQuiz.profile.level || 1} Assessment Completed
-                        </span>
-                        <span className="text-[9px] px-2 py-0.5 rounded-md bg-white/10 text-white font-mono font-bold">
-                          Next: Level {(activeQuiz.profile.level || 1) + 1}
-                        </span>
-                      </div>
-                      <p className="text-xs text-on-surface-variant font-medium mt-0.5">
-                        Progressing to Level {(activeQuiz.profile.level || 1) + 1} ({getLevelDifficultyInfo((activeQuiz.profile.level || 1) + 1).name}) increases question complexity and analytical depth.
-                      </p>
-                    </div>
+                  <div className="bg-white/5 border border-white/15 rounded-2xl p-3.5 md:p-4 text-center">
+                    <p className="text-[10px] font-headline font-extrabold uppercase tracking-wider text-emerald-300">Points</p>
+                    <p className="text-2xl md:text-4xl font-headline font-extrabold text-on-surface mt-1">+{activeQuiz.score * 10}</p>
+                    <p className="text-[10px] font-mono text-slate-300 mt-0.5">in-app only</p>
                   </div>
                 </div>
 
-                <div className="p-4 bg-white/5 rounded-2xl border border-white/5 space-y-1.5 text-xs text-left">
-                  <p className="font-headline font-extrabold text-on-surface uppercase tracking-wider">Expert Evaluator Recommendation</p>
-                  <p className="font-body font-bold text-on-surface-variant leading-relaxed">
-                    {activeQuiz.score === 5 
-                      ? "Flawless score! Your conceptual foundation is rock-solid. You are authorized to step up progressive level challenges." 
-                      : activeQuiz.score >= 3 
-                        ? "Competent coverage! Focus on explanations mapped in wrong choices to reinforce board diagnostics." 
-                        : "Requires review. Ingest related source textbook readings inside the Library to ground future diagnostics."}
+                {/* Speed & Unlock Status */}
+                <div className="bg-white/5 border border-white/10 rounded-2xl p-4 text-left space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-headline font-black text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
+                      <Trophy className="w-4 h-4" />
+                      {activeQuiz.isMistakeRetry
+                        ? 'Mistake Review Finished'
+                        : passedLevel
+                          ? `Level ${completedLevel + 1} Unlocked`
+                          : `Score ${passThreshold}/${totalQ} to unlock next level.`}
+                    </p>
+                    <span className="text-[10px] font-mono font-bold text-slate-300">
+                      Pass rule: {passThreshold}/{totalQ} correct
+                    </span>
+                  </div>
+                  <p className="text-xs md:text-sm font-body text-slate-200 leading-relaxed">
+                    {speedFeedback.note}
                   </p>
                 </div>
 
-                {/* PDF & TXT Dynamic Exporters */}
-                <div className="p-5 bg-gradient-to-br from-primary/5 to-tertiary/5 rounded-3xl border border-primary/20 space-y-3.5 text-left">
-                  <div className="flex items-center gap-2.5">
-                    <Award className="w-5 h-5 text-primary" />
-                    <div>
-                      <h4 className="font-headline font-extrabold text-on-surface text-xs uppercase tracking-wide">Scholar Earn Student Registry</h4>
-                      <p className="text-[10px] text-on-surface-variant font-medium">Verify or download your finalized progress metrics below.</p>
+                {/* Weak Topics */}
+                {weakTopics.length > 0 && (
+                  <div className="p-4 bg-rose-500/10 border border-rose-400/25 rounded-2xl text-left space-y-2">
+                    <p className="text-xs font-headline font-extrabold text-rose-200 uppercase tracking-wider">
+                      Weak Topics to Review
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {weakTopics.map(wt => (
+                        <span key={wt} className="text-[11px] font-body font-bold px-2.5 py-1 rounded-lg bg-rose-950/60 border border-rose-400/30 text-rose-100">
+                          {wt}
+                        </span>
+                      ))}
                     </div>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1.5">
-                    <button
-                      onClick={downloadHtmlReport}
-                      type="button"
-                      className="flex items-center justify-center gap-2 px-4 py-3 bg-primary hover:bg-primary/95 text-on-primary rounded-xl font-headline font-extrabold text-[10px] uppercase tracking-wider transition-all active:scale-95 shadow-md shadow-primary/20 cursor-pointer"
+                )}
+
+                {/* Challenge a Friend Share Loop */}
+                <div className="p-4 bg-[#faf6eb] text-[#1e293b] border border-[#e4dcc4] rounded-2xl space-y-3 text-left">
+                  <div className="flex items-center gap-2">
+                    <Share2 className="w-4 h-4 text-[#1e3a8a]" />
+                    <div>
+                      <h2 className="font-headline font-black text-[#1e3a8a] text-xs uppercase tracking-wide">Challenge a Friend</h2>
+                      <p className="text-[11px] text-[#475569] font-body">Send this exact topic, level, and timer to compare scores and speed.</p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <a
+                      href={whatsappHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => trackAnalyticsEvent('share_click', {
+                        method: 'whatsapp',
+                        topic: activeQuiz.profile.topic,
+                        level: completedLevel,
+                        score: activeQuiz.score
+                      })}
+                      className="flex items-center justify-center gap-2 px-4 py-3 bg-[#047857] hover:bg-[#065f46] text-white rounded-xl font-headline font-extrabold text-[11px] uppercase tracking-wider transition-colors"
                     >
-                      <Download className="w-4 h-4" />
-                      Print / Save Board PDF
-                    </button>
+                      <MessageCircle className="w-4 h-4" />
+                      <span>Share on WhatsApp</span>
+                    </a>
                     <button
-                      onClick={downloadTextReport}
                       type="button"
-                      className="flex items-center justify-center gap-2 px-4 py-3 bg-white/5 border border-white/10 hover:bg-white/10 text-on-surface rounded-xl font-headline font-extrabold text-[10px] uppercase tracking-wider transition-all active:scale-95 cursor-pointer"
+                      onClick={() => handleCopyShareLink(activeQuiz, shareMessage)}
+                      className="flex items-center justify-center gap-2 px-4 py-3 bg-[#1e3a8a] hover:bg-[#172554] text-white rounded-xl font-headline font-extrabold text-[11px] uppercase tracking-wider transition-colors cursor-pointer"
                     >
-                      <FileText className="w-4 h-4 text-tertiary" />
-                      Download Text Report
+                      {copiedShareLink ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
+                      <span>{copiedShareLink ? 'Link Copied!' : 'Copy Challenge Link'}</span>
                     </button>
                   </div>
                 </div>
+
+                {/* PDF & TXT Dynamic Exporters */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                  <button
+                    onClick={downloadHtmlReport}
+                    type="button"
+                    className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white/10 hover:bg-white/15 border border-white/15 text-on-surface rounded-xl font-headline font-bold text-[10px] uppercase tracking-wider transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-sky-300" />
+                    Print / Save PDF
+                  </button>
+                  <button
+                    onClick={downloadTextReport}
+                    type="button"
+                    className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white/10 hover:bg-white/15 border border-white/15 text-on-surface rounded-xl font-headline font-bold text-[10px] uppercase tracking-wider transition-colors cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-amber-300" />
+                    Download Text Report
+                  </button>
+                </div>
+
+                <p className="text-[10px] font-body text-slate-400">
+                  Rewards are badges and points inside the app. No cash payment.
+                </p>
               </div>
 
-              {/* Action Buttons: Next Progressive Level, Retake, and Return */}
-              <div className="flex flex-col gap-3">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full">
-                  <Button 
-                    onClick={() => initiateDiagnosis((activeQuiz?.profile.level || user.level || 1) + 1)} 
-                    className="h-14 rounded-2xl font-headline font-extrabold uppercase tracking-widest text-xs shadow-2xl shadow-primary/40 sm:col-span-2 flex items-center justify-center gap-2 bg-gradient-to-r from-primary to-indigo-600 hover:from-primary/90 hover:to-indigo-500"
-                  >
-                    <Zap className="w-4 h-4 text-amber-300 animate-bounce" />
-                    <span>Start Diagnostic Level {(activeQuiz?.profile.level || user.level || 1) + 1} (Next Level)</span>
-                  </Button>
-                  <Button 
-                    onClick={() => initiateDiagnosis(activeQuiz?.profile.level || user.level || 1)} 
-                    variant="outline" 
-                    className="h-14 rounded-2xl font-headline font-extrabold uppercase tracking-widest text-[10px] sm:col-span-1"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5 mr-1" /> Retake Lv {activeQuiz?.profile.level || user.level || 1}
-                  </Button>
+              {/* Action Buttons */}
+              <div className="flex flex-col gap-2.5">
+                <div className={`grid grid-cols-1 ${passedLevel ? 'sm:grid-cols-2' : ''} gap-3 w-full`}>
+                  {passedLevel ? (
+                    <>
+                      <Button 
+                        onClick={() => {
+                          trackAnalyticsEvent('next_level_start', {
+                            topic: activeQuiz.profile.topic,
+                            from_level: completedLevel,
+                            level: completedLevel + 1
+                          });
+                          trackAnalyticsEvent('challenge_start', {
+                            topic: activeQuiz.profile.topic,
+                            level: completedLevel + 1,
+                            source: 'next_level'
+                          });
+                          initiateDiagnosis(completedLevel + 1);
+                        }} 
+                        className="h-13 rounded-xl font-headline font-extrabold uppercase tracking-wider text-xs bg-[#2563eb] hover:bg-[#1d4ed8] text-white shadow-xl flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Zap className="w-4 h-4 text-amber-300" />
+                        <span>Start Level {completedLevel + 1}</span>
+                      </Button>
+                      <Button 
+                        onClick={() => {
+                          trackAnalyticsEvent('challenge_start', {
+                            topic: activeQuiz.profile.topic,
+                            level: completedLevel,
+                            source: 'replay'
+                          });
+                          initiateDiagnosis(completedLevel);
+                        }} 
+                        variant="outline" 
+                        className="h-13 rounded-xl font-headline font-extrabold uppercase tracking-wider text-xs border-white/25 bg-white/5 hover:bg-white/15 text-slate-100 hover:text-white cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5 mr-1" /> Replay Level {completedLevel}
+                      </Button>
+                    </>
+                  ) : (
+                    <Button 
+                      onClick={() => {
+                        trackAnalyticsEvent('challenge_start', {
+                          topic: activeQuiz.profile.topic,
+                          level: completedLevel,
+                          source: 'retry'
+                        });
+                        initiateDiagnosis(completedLevel);
+                      }} 
+                      className="h-13 rounded-xl font-headline font-extrabold uppercase tracking-wider text-xs bg-[#2563eb] hover:bg-[#1d4ed8] text-white shadow-xl flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <RefreshCw className="w-4 h-4" />
+                      <span>Retry Level {completedLevel}</span>
+                    </Button>
+                  )}
                 </div>
+                {(user.missedQuestions?.length || 0) > 0 && weakTopics.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={launchMistakeRetryQuiz}
+                    className="w-full py-2.5 px-4 rounded-xl bg-rose-700/80 hover:bg-rose-700 text-white font-headline font-extrabold text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <ListRestart className="w-3.5 h-3.5" />
+                    <span>Review &amp; Retry Missed Questions</span>
+                  </button>
+                )}
                 <div className="w-full flex justify-center pt-1">
                   <button 
+                    type="button"
                     onClick={handleResetToMenu} 
-                    className="text-xs font-headline font-bold text-on-surface-variant hover:text-on-surface uppercase tracking-wider py-1.5 px-4 hover:bg-white/5 rounded-xl transition-all flex items-center gap-1.5"
+                    className="text-xs font-headline font-bold text-slate-300 hover:text-white uppercase tracking-wider py-1.5 px-4 hover:bg-white/10 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
                   >
-                    <ArrowLeft className="w-3.5 h-3.5" /> Return to Mastery Configurator
+                    <ArrowLeft className="w-3.5 h-3.5" /> Choose Another Topic
                   </button>
                 </div>
               </div>
             </motion.div>
-          )}
+            );
+          })()}
 
           {/* LEADERBOARDS PODIUM FOR CLASSROOM BATTLES */}
           {currentScreen === AppScreen.LEADERBOARD && classroomSession && (
@@ -4779,6 +5310,40 @@ export default function App() {
             </motion.div>
           )}
 
+          {/* SEO PILOT TOPIC PAGE */}
+          {currentScreen === AppScreen.SEO_PILOT && (
+            <motion.div key="seo_pilot" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="w-full">
+              <SeoPilotPage
+                onBack={() => navigateToScreen(AppScreen.ENTRY, '/')}
+                onStartPilotChallenge={handleStartPilotChallenge}
+              />
+            </motion.div>
+          )}
+
+          {/* LEGAL & REWARDS RULES PAGES */}
+          {(currentScreen === AppScreen.LEGAL_ABOUT ||
+            currentScreen === AppScreen.LEGAL_PRIVACY ||
+            currentScreen === AppScreen.LEGAL_TERMS ||
+            currentScreen === AppScreen.LEGAL_REWARDS) && (
+            <motion.div key={currentScreen} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="w-full">
+              <LegalPage
+                screen={currentScreen}
+                onBack={() => navigateToScreen(AppScreen.ENTRY, '/')}
+              />
+            </motion.div>
+          )}
+
+          {/* 404 NOT FOUND PAGE */}
+          {currentScreen === AppScreen.NOT_FOUND && (
+            <motion.div key="not_found" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="w-full">
+              <NotFoundPage
+                requestedPath={typeof window !== 'undefined' ? window.location.pathname : '/404'}
+                onBack={() => navigateToScreen(AppScreen.ENTRY, '/')}
+                onOpenPilot={() => navigateToScreen(AppScreen.SEO_PILOT, '/topics/plot-structure-and-narrative')}
+              />
+            </motion.div>
+          )}
+
         </AnimatePresence>
       </main>
 
@@ -4794,7 +5359,10 @@ export default function App() {
             onToggleSelect={toggleMaterialSelection}
             selectedIds={selectedMaterialIds}
             onClearSelection={clearMaterialSelection}
-            onStartDiagnosticFromSelected={() => initiateDiagnosis(user.level || 1)}
+            onStartDiagnosticFromSelected={() => {
+              trackAnalyticsEvent('challenge_start', { topic: 'study_library', level: user.level || 1, source: 'study_library' });
+              initiateDiagnosis(user.level || 1);
+            }}
             onStartClassroomFromSelected={launchClassroomBattleSetup}
           />
         )}
@@ -4849,7 +5417,7 @@ export default function App() {
 
       {/* Nice success sound effect notification popup overlay */}
       <MotivationalPopup 
-        show={showMotivationalPopup}
+        show={showMotivationalPopup && currentScreen === AppScreen.QUIZ}
         label={motivationText}
         onClose={() => setShowMotivationalPopup(false)}
       />

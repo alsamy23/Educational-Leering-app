@@ -89,6 +89,7 @@ export interface QuizSession {
   profile: UserProfile;
   questions: QuizQuestion[];
   userAnswers: (number | null)[];
+  answerTimes?: (number | null)[];
   score: number;
   questionTimer?: number; // in seconds
   sourceTitles?: string[];
@@ -134,5 +135,11 @@ export enum AppScreen {
   LEADERBOARD = 'LEADERBOARD',
   API_KEY_REQUIRED = 'API_KEY_REQUIRED',
   ADMIN_DASHBOARD = 'ADMIN_DASHBOARD',
-  PROGRESS = 'PROGRESS'
+  PROGRESS = 'PROGRESS',
+  SEO_PILOT = 'SEO_PILOT',
+  LEGAL_ABOUT = 'LEGAL_ABOUT',
+  LEGAL_PRIVACY = 'LEGAL_PRIVACY',
+  LEGAL_TERMS = 'LEGAL_TERMS',
+  LEGAL_REWARDS = 'LEGAL_REWARDS',
+  NOT_FOUND = 'NOT_FOUND'
 }

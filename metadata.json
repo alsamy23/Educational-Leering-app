@@ -1,6 +1,6 @@
 {
   "name": "ScholarEarn",
-  "description": "An AI-powered diagnostic platform for curriculum mastery and exam readiness. Supports personalized adaptive learning and competitive classroom assessments for School boards (K-12), College students, and Competitive exam preparation.",
+  "description": "Timed topic challenges for exam students. Pick a topic, beat the timer, clear levels, see weak areas, and earn badges. Play as guest.",
   "requestFramePermissions": [
     "microphone"
   ],
