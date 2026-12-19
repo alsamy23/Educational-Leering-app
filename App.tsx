@@ -3406,6 +3406,14 @@ export default function App() {
     []
   );
 
+  const handleSampleStarted = useCallback(() => {
+    trackAnalyticsEvent('demo_question_started', {
+      topic: 'Plot Structure and Narrative',
+      level: 1,
+      timer_seconds: 30
+    });
+  }, [trackAnalyticsEvent]);
+
   const handleSampleAnswered = useCallback(
     (payload: { isCorrect: boolean; elapsedSeconds: number; timedOut: boolean; label: string }) => {
       trackAnalyticsEvent('demo_question_answered', payload);
@@ -3920,6 +3928,7 @@ export default function App() {
               {/* PLAYABLE SAMPLE QUESTION ("Try One Now") */}
               <div className="w-full max-w-2xl">
                 <PlayableSampleQuestionCard
+                  onStarted={handleSampleStarted}
                   onAnswered={handleSampleAnswered}
                   onChooseTopic={() => {
                     setEntryMobileTab('profile');
