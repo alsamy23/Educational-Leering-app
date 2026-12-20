@@ -75,6 +75,82 @@ export const getLevelDifficultyInfo = (lvl: number) => {
   }
 };
 
+const SCHOOL_BOARD_OPTIONS = [
+  'CBSE',
+  'ICSE',
+  'State Board',
+  'IB',
+  'Cambridge',
+  'Other / Not sure'
+] as const;
+
+const SCHOOL_CLASS_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
+
+const STATE_BOARD_STATES = [
+  'Tamil Nadu',
+  'Kerala',
+  'Karnataka',
+  'Andhra Pradesh',
+  'Telangana',
+  'Maharashtra',
+  'Other State'
+] as const;
+
+const COLLEGE_YEAR_OPTIONS = [
+  'First Year',
+  'Second Year',
+  'Third Year',
+  'Fourth Year',
+  'Postgraduate / Other'
+] as const;
+
+const COMPETITIVE_EXAM_OPTIONS = [
+  'UPSC',
+  'JEE',
+  'NEET',
+  'TNPSC',
+  'SSC',
+  'GATE',
+  'CAT',
+  'Other'
+] as const;
+
+type AudienceLevel = 'School' | 'College' | 'Competitive' | 'Personal';
+
+const normalizeAudience = (value?: string | null): AudienceLevel | undefined => {
+  const v = String(value || '').trim().toLowerCase();
+  if (!v) return undefined;
+  if (v === 'school' || v.includes('k-12') || v.includes('school')) return 'School';
+  if (v === 'college' || v.includes('degree') || v.includes('university')) return 'College';
+  if (v === 'competitive' || v.includes('exam') || v.includes('entrance')) return 'Competitive';
+  if (v === 'personal' || v.includes('self')) return 'Personal';
+  return undefined;
+};
+
+const normalizeSchoolBoard = (value?: string | null): string => {
+  const v = String(value || '').trim();
+  if (!v) return '';
+  if (/^igcse$/i.test(v) || /^cambridge(\s+igcse)?$/i.test(v)) return 'Cambridge';
+  if (/^other(\s*\/\s*not\s*sure)?$/i.test(v) || /^not\s*sure$/i.test(v)) return 'Other / Not sure';
+  const matched = SCHOOL_BOARD_OPTIONS.find(opt => opt.toLowerCase() === v.toLowerCase());
+  return matched || v;
+};
+
+const normalizeSchoolClass = (value?: string | null): string => {
+  const v = String(value || '').trim();
+  if (!v) return '';
+  const stripped = v.replace(/^(class|grade|std\.?|standard)\s*/i, '').trim();
+  if (/^(1[0-2]|[1-9])$/.test(stripped)) return stripped;
+  return '';
+};
+
+const normalizeStateBoardState = (value?: string | null): string => {
+  const v = String(value || '').trim();
+  if (!v) return '';
+  const matched = STATE_BOARD_STATES.find(opt => opt.toLowerCase() === v.toLowerCase());
+  return matched || 'Other State';
+};
+
 // --- Browser-Native Audio Feedback Synthesizer ---
 let audioCtx: AudioContext | null = null;
 
@@ -1221,13 +1297,36 @@ export default function App() {
       ? raw.missedQuestions
       : loadLocalMissedQuestions();
     const hasSavedTopic = Boolean(raw.topic && raw.topic.trim());
+    const educationLevel: AudienceLevel =
+      normalizeAudience(raw.educationLevel) || (hasSavedTopic ? 'School' : 'Personal');
+
+    let board = 'Advanced Masterclass';
+    let boardState = '';
+    let gradeLevel = 'Self-Paced';
+
+    if (educationLevel === 'School') {
+      board = raw.board !== undefined ? normalizeSchoolBoard(raw.board) : (hasSavedTopic ? 'CBSE' : '');
+      boardState = board === 'State Board' && raw.boardState ? normalizeStateBoardState(raw.boardState) : '';
+      gradeLevel = raw.gradeLevel !== undefined ? normalizeSchoolClass(raw.gradeLevel) : '10';
+    } else if (educationLevel === 'College') {
+      board = typeof raw.board === 'string' ? raw.board : 'Computer Science';
+      gradeLevel = typeof raw.gradeLevel === 'string' ? raw.gradeLevel.trim() : 'Third Year';
+    } else if (educationLevel === 'Competitive') {
+      board = typeof raw.board === 'string' ? raw.board : 'UPSC';
+      gradeLevel = typeof raw.gradeLevel === 'string' ? raw.gradeLevel.trim() : '';
+    } else {
+      board = typeof raw.board === 'string' && raw.board.trim() ? raw.board : 'Advanced Masterclass';
+      gradeLevel = typeof raw.gradeLevel === 'string' && raw.gradeLevel.trim() ? raw.gradeLevel.trim() : 'Self-Paced';
+    }
+
     return {
       name: (raw.name || '').trim() || 'Scholar Student',
-      gradeLevel: (raw.gradeLevel || (hasSavedTopic ? '10' : 'Self-Paced')).trim() || 'Self-Paced',
+      gradeLevel,
       section: raw.section,
-      board: raw.board || (hasSavedTopic ? 'CBSE' : 'Advanced Masterclass'),
+      board,
+      boardState,
       boardPattern: raw.boardPattern || 'Mixed Board Pattern',
-      subject: raw.subject || (hasSavedTopic ? 'Science' : 'Creative Writing'),
+      subject: typeof raw.subject === 'string' ? raw.subject : (hasSavedTopic ? 'Science' : 'Creative Writing'),
       focus: raw.focus || StudyFocus.SYLLABUS,
       topic: raw.topic || 'Plot Structure and Narrative',
       level: forceLevelOne ? 1 : Math.max(1, Number(raw.level) || 1),
@@ -1240,7 +1339,7 @@ export default function App() {
       progressMap: raw.progressMap || {},
       role: raw.role,
       isGuest: raw.isGuest,
-      educationLevel: raw.educationLevel || (hasSavedTopic ? 'School' : 'Personal')
+      educationLevel
     };
   };
 
@@ -1293,6 +1392,7 @@ export default function App() {
   } | null>(null);
   const [showExitConfirmModal, setShowExitConfirmModal] = useState<boolean>(false);
   const [showAdvancedOptions, setShowAdvancedOptions] = useState<boolean>(false);
+  const [formValidationError, setFormValidationError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState<boolean>(false);
   const [copiedShareLink, setCopiedShareLink] = useState<boolean>(false);
   const [locationTick, setLocationTick] = useState<number>(0);
@@ -1625,7 +1725,10 @@ export default function App() {
       gradeLevel: safeGrade,
       ...(profile.section ? { section: String(profile.section).slice(0, 10) } : {}),
       subject: String(profile.subject || 'Science').slice(0, 50),
-      board: String(profile.board || 'CBSE').slice(0, 60),
+      board: String(profile.board ?? '').slice(0, 60),
+      ...(profile.educationLevel === 'School' && profile.board === 'State Board' && profile.boardState
+        ? { boardState: String(profile.boardState).trim().slice(0, 50) }
+        : {}),
       boardPattern: String(profile.boardPattern || 'Mixed Board Pattern').slice(0, 60),
       educationLevel: profile.educationLevel || 'School',
       focus: String(profile.focus || StudyFocus.SYLLABUS).slice(0, 50),
@@ -1671,8 +1774,20 @@ export default function App() {
               ? cloudUser.topicStats
               : (localCached?.topicStats || {});
 
+            const guestLocalPrefs = fbUser.isAnonymous && localCached
+              ? {
+                  educationLevel: localCached.educationLevel ?? cloudUser.educationLevel,
+                  board: localCached.board ?? cloudUser.board,
+                  boardState: localCached.boardState ?? cloudUser.boardState,
+                  gradeLevel: localCached.gradeLevel ?? cloudUser.gradeLevel,
+                  subject: localCached.subject ?? cloudUser.subject,
+                  topic: localCached.topic ?? cloudUser.topic
+                }
+              : {};
+
             const sessionReady = sanitizeLoadedProfile({
               ...cloudUser,
+              ...guestLocalPrefs,
               missedQuestions: mergedMissed,
               topicStats: mergedStats
             }, true);
@@ -1687,6 +1802,7 @@ export default function App() {
               ? {
                   educationLevel: activeDraft.educationLevel,
                   board: activeDraft.board,
+                  boardState: activeDraft.boardState,
                   gradeLevel: activeDraft.gradeLevel,
                   subject: activeDraft.subject,
                   topic: activeDraft.topic,
@@ -1729,8 +1845,13 @@ export default function App() {
 
   // --- Trigger Profile Offline Cache Sync ---
   const syncLocalUserProfile = (updated: UserProfile) => {
+    const cleanBoardState =
+      updated.educationLevel === 'School' && updated.board === 'State Board' && updated.boardState
+        ? normalizeStateBoardState(updated.boardState)
+        : '';
     const normalized: UserProfile = {
       ...updated,
+      boardState: cleanBoardState,
       level: Math.max(1, Number(updated.level) || 1),
       highestLevel: Math.max(Number(updated.highestLevel) || 1, Number(updated.level) || 1),
       missedQuestions: Array.isArray(updated.missedQuestions) ? updated.missedQuestions.slice(0, 40) : [],
@@ -1864,12 +1985,29 @@ export default function App() {
 
   const updateAcademicConfig = (patch: Partial<UserProfile>) => {
     // Switching topic, subject, grade, board, stream, or board pattern always resets the session back to Level 1
+    setFormValidationError(null);
     sessionAskedQuestionsRef.current = [];
     syncLocalUserProfile({
       ...userRef.current,
       ...patch,
       level: 1
     });
+  };
+
+  const validateChallengeConfig = (profileSnap: UserProfile, hasLibrarySources: boolean): string | null => {
+    if (hasLibrarySources) return null;
+    if ((profileSnap.educationLevel || 'Personal') === 'School') {
+      if (!profileSnap.board || !profileSnap.board.trim()) {
+        return 'Please select your Board (for example, CBSE, ICSE, or State Board) before starting.';
+      }
+      if (profileSnap.board === 'State Board' && (!profileSnap.boardState || !profileSnap.boardState.trim())) {
+        return 'Please select your State for the State Board syllabus before starting.';
+      }
+      if (!profileSnap.gradeLevel || !normalizeSchoolClass(profileSnap.gradeLevel)) {
+        return 'Please select your Class (Class 1 to Class 12) before starting.';
+      }
+    }
+    return null;
   };
 
   // --- Countdown Clock Hook ---
@@ -2026,6 +2164,20 @@ export default function App() {
   const initiateDiagnosis = async (targetLevel?: number) => {
     if (isQuizGenerating) return;
 
+    const latestUser = userRef.current;
+    const { sourceTitles, sourceMaterial } = getActiveStudyMaterials();
+    const validationErr = validateChallengeConfig(latestUser, sourceTitles.length > 0);
+    if (validationErr) {
+      setFormValidationError(validationErr);
+      setEntryMobileTab('profile');
+      setCurrentScreen(AppScreen.ENTRY);
+      setTimeout(() => {
+        document.getElementById('challenge-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+      return;
+    }
+    setFormValidationError(null);
+
     if (autoAdvanceTimeoutRef.current) {
       clearTimeout(autoAdvanceTimeoutRef.current);
       autoAdvanceTimeoutRef.current = null;
@@ -2037,7 +2189,6 @@ export default function App() {
     const controller = new AbortController();
     generationAbortRef.current = controller;
 
-    const latestUser = userRef.current;
     const currentLevel = Math.max(1, targetLevel !== undefined ? targetLevel : (latestUser.level || 1));
     if (currentLevel === 1) {
       sessionAskedQuestionsRef.current = [];
@@ -2045,7 +2196,6 @@ export default function App() {
 
     const difficultyInfo = getLevelDifficultyInfo(currentLevel);
     const studentName = latestUser.name?.trim() || 'Scholar Student';
-    const { sourceTitles, sourceMaterial } = getActiveStudyMaterials();
     const activeTopic = sourceTitles.length > 0
       ? sourceTitles.join(' • ')
       : (latestUser.topic?.trim() || 'Light - Reflection and Refraction');
@@ -2167,7 +2317,8 @@ export default function App() {
         handleQuestionGenerated,
         sessionAskedQuestionsRef.current,
         sourceTitles,
-        controller.signal
+        controller.signal,
+        testTimer
       );
 
       if (controller.signal.aborted) return;
@@ -2351,7 +2502,8 @@ export default function App() {
         handleQuestionGenerated,
         sessionAskedQuestionsRef.current,
         sourceTitles,
-        controller.signal
+        controller.signal,
+        timerDuration
       );
 
       if (controller.signal.aborted) return;
@@ -3384,7 +3536,16 @@ export default function App() {
 
   // --- Phase 1 Analytics, Routing, Share Loop & Deep-Link Helpers ---
   const copiedShareTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingChallengeLinkRef = useRef<{ topic: string; subject?: string; level?: number; timer?: number } | null>(null);
+  const pendingChallengeLinkRef = useRef<{
+    topic: string;
+    subject?: string;
+    audience?: AudienceLevel;
+    board?: string;
+    state?: string;
+    classLevel?: string;
+    level?: number;
+    timer?: number;
+  } | null>(null);
 
   const trackAnalyticsEvent = useCallback(
     (eventName: string, params?: Record<string, string | number | boolean | undefined>) => {
@@ -3404,6 +3565,43 @@ export default function App() {
       } catch { /* ignore analytics errors */ }
     },
     []
+  );
+
+  const trackChallengeStart = useCallback(
+    (
+      profileSnap: UserProfile,
+      level: number,
+      options?: { source?: string; topicOverride?: string; timerOverride?: number }
+    ) => {
+      const audience = profileSnap.educationLevel || 'Personal';
+      const board = audience === 'Personal' ? '' : (profileSnap.board || '');
+      const state =
+        audience === 'School' && profileSnap.board === 'State Board' && profileSnap.boardState
+          ? profileSnap.boardState
+          : undefined;
+      const normalizedClass =
+        audience === 'School'
+          ? normalizeSchoolClass(profileSnap.gradeLevel)
+          : '';
+      const classLabel =
+        audience === 'School' && normalizedClass
+          ? `Class ${normalizedClass}`
+          : audience === 'Personal'
+            ? ''
+            : (profileSnap.gradeLevel || '');
+      trackAnalyticsEvent('challenge_start', {
+        audience,
+        board,
+        ...(state ? { state } : {}),
+        class: classLabel,
+        subject: profileSnap.subject || '',
+        topic: options?.topicOverride ?? profileSnap.topic ?? '',
+        level: Math.max(1, Number(level) || 1),
+        timer_seconds: options?.timerOverride ?? individualTimer ?? 45,
+        ...(options?.source ? { source: options.source } : {})
+      });
+    },
+    [trackAnalyticsEvent, individualTimer]
   );
 
   const handleSampleStarted = useCallback(() => {
@@ -3464,26 +3662,27 @@ export default function App() {
   const handleStartPilotChallenge = (level = 1) => {
     const safeLevel = Math.max(1, Math.round(level));
     setMenuOpen(false);
+    setFormValidationError(null);
     setSelectedMaterialIds([]);
     selectedMaterialIdsRef.current = [];
-    syncLocalUserProfile({
+    const pilotProfile: UserProfile = {
       ...userRef.current,
       educationLevel: 'Personal',
+      board: 'Advanced Masterclass',
+      boardState: '',
+      gradeLevel: 'Self-Paced',
       subject: 'Creative Writing',
       topic: 'Plot Structure and Narrative',
       level: safeLevel
-    });
+    };
+    syncLocalUserProfile(pilotProfile);
     try {
       if (window.location.pathname !== '/' || window.location.search !== '') {
         window.history.replaceState({}, '', '/');
         setLocationTick(t => t + 1);
       }
     } catch { /* ignore history errors */ }
-    trackAnalyticsEvent('challenge_start', {
-      topic: 'Plot Structure and Narrative',
-      level: safeLevel,
-      source: 'seo_pilot'
-    });
+    trackChallengeStart(pilotProfile, safeLevel, { source: 'seo_pilot' });
     void initiateDiagnosis(safeLevel);
   };
 
@@ -3493,10 +3692,24 @@ export default function App() {
         ? window.location.origin
         : 'https://scholarearn.com';
     const url = new URL('/', origin);
-    url.searchParams.set('topic', session.profile.topic || 'Plot Structure and Narrative');
+    const audience = session.profile.educationLevel || 'Personal';
+    url.searchParams.set('audience', audience);
+    if (audience !== 'Personal' && session.profile.board) {
+      url.searchParams.set('board', session.profile.board);
+    }
+    if (audience === 'School' && session.profile.board === 'State Board' && session.profile.boardState) {
+      url.searchParams.set('state', session.profile.boardState);
+    }
+    if (audience !== 'Personal' && session.profile.gradeLevel) {
+      const classParam = audience === 'School'
+        ? (normalizeSchoolClass(session.profile.gradeLevel) || session.profile.gradeLevel)
+        : session.profile.gradeLevel;
+      url.searchParams.set('class', classParam);
+    }
     if (session.profile.subject) {
       url.searchParams.set('subject', session.profile.subject);
     }
+    url.searchParams.set('topic', session.profile.topic || 'Plot Structure and Narrative');
     url.searchParams.set('level', String(session.profile.level || 1));
     url.searchParams.set('timer', String(session.questionTimer ?? individualTimer ?? 45));
     return url.toString();
@@ -3559,6 +3772,24 @@ export default function App() {
       const rawTopic = params.get('topic')?.trim().slice(0, 160);
       if (rawTopic) {
         const rawSubject = params.get('subject')?.trim().slice(0, 100) || undefined;
+        const parsedAudience = normalizeAudience(params.get('audience'));
+        const rawBoard = params.get('board')?.trim().slice(0, 80) || undefined;
+        const rawState = params.get('state')?.trim().slice(0, 60) || undefined;
+        const rawClass = (params.get('class') || params.get('grade'))?.trim().slice(0, 40) || undefined;
+        const inferredSchool =
+          !parsedAudience &&
+          Boolean(
+            (rawBoard && SCHOOL_BOARD_OPTIONS.some(opt => opt.toLowerCase() === normalizeSchoolBoard(rawBoard).toLowerCase())) ||
+              (rawClass && normalizeSchoolClass(rawClass))
+          );
+        const safeAudience: AudienceLevel | undefined = parsedAudience || (inferredSchool ? 'School' : undefined);
+        const safeBoard = safeAudience === 'School' && rawBoard ? normalizeSchoolBoard(rawBoard) : rawBoard;
+        const safeState =
+          safeAudience === 'School' && safeBoard === 'State Board' && rawState
+            ? normalizeStateBoardState(rawState)
+            : undefined;
+        const safeClass = safeAudience === 'School' && rawClass ? normalizeSchoolClass(rawClass) : rawClass;
+
         const parsedLevel = Number(params.get('level'));
         const safeLevel =
           Number.isFinite(parsedLevel) && parsedLevel >= 1
@@ -3576,6 +3807,10 @@ export default function App() {
         pendingChallengeLinkRef.current = {
           topic: rawTopic,
           subject: rawSubject,
+          audience: safeAudience,
+          board: safeBoard,
+          state: safeState,
+          classLevel: safeClass,
           level: safeLevel,
           timer: safeTimer
         };
@@ -3583,6 +3818,11 @@ export default function App() {
           setIndividualTimer(safeTimer);
         }
         trackAnalyticsEvent('friend_challenge_open', {
+          ...(safeAudience ? { audience: safeAudience } : {}),
+          ...(safeBoard ? { board: safeBoard } : {}),
+          ...(safeState ? { state: safeState } : {}),
+          ...(safeClass ? { class: safeAudience === 'School' ? `Class ${safeClass}` : safeClass } : {}),
+          ...(rawSubject ? { subject: rawSubject } : {}),
           topic: rawTopic,
           level: safeLevel || 1,
           timer: safeTimer ?? 45
@@ -3610,8 +3850,37 @@ export default function App() {
     pendingChallengeLinkRef.current = null;
     setSelectedMaterialIds([]);
     selectedMaterialIdsRef.current = [];
+    setFormValidationError(null);
+
+    const currentProfile = userRef.current;
+    const nextAudience: AudienceLevel = pending.audience || currentProfile.educationLevel || 'Personal';
+    const nextBoard =
+      pending.board !== undefined
+        ? pending.board
+        : nextAudience === currentProfile.educationLevel
+          ? currentProfile.board
+          : nextAudience === 'Personal'
+            ? 'Advanced Masterclass'
+            : '';
+    const nextBoardState =
+      nextAudience === 'School' && nextBoard === 'State Board'
+        ? (pending.state ?? (currentProfile.board === 'State Board' ? currentProfile.boardState : ''))
+        : '';
+    const nextGrade =
+      pending.classLevel !== undefined
+        ? pending.classLevel
+        : nextAudience === currentProfile.educationLevel
+          ? currentProfile.gradeLevel
+          : nextAudience === 'Personal'
+            ? 'Self-Paced'
+            : '';
+
     syncLocalUserProfile({
-      ...userRef.current,
+      ...currentProfile,
+      educationLevel: nextAudience,
+      board: nextBoard,
+      boardState: nextBoardState,
+      gradeLevel: nextGrade,
       topic: pending.topic,
       ...(pending.subject ? { subject: pending.subject } : {}),
       ...(pending.level ? { level: pending.level } : {})
@@ -3624,7 +3893,7 @@ export default function App() {
     }
     setEntryMobileTab('profile');
     setTimeout(() => {
-      document.getElementById('challenge-form')?.scrollIntoView({ behavior: 'smooth' });
+      document.getElementById('challenge-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 120);
   }, [authLoading]);
 
@@ -3991,7 +4260,7 @@ export default function App() {
                     onAdd={handleAddNewMaterial}
                     onDelete={handleDeleteMaterial}
                     onStartDiagnosticFromSelected={() => {
-                      trackAnalyticsEvent('challenge_start', { topic: 'study_library', level: user.level || 1, source: 'study_library' });
+                      trackChallengeStart(userRef.current, user.level || 1, { source: 'study_library', topicOverride: 'study_library' });
                       initiateDiagnosis(user.level || 1);
                     }}
                     onStartClassroomFromSelected={launchClassroomBattleSetup}
@@ -4009,7 +4278,7 @@ export default function App() {
                       <GraduationCap className="w-6 h-6 text-[#1e3a8a] flex-none" />
                       <div>
                         <h2 className="text-base font-headline font-black text-[#1e3a8a] tracking-tight">Choose Your Challenge</h2>
-                        <p className="text-[9px] text-[#7c755d] uppercase tracking-wider font-extrabold mt-0.5">Step 1 of 2: Select Target Audience, Subject &amp; Topic</p>
+                        <p className="text-[9px] text-[#7c755d] uppercase tracking-wider font-extrabold mt-0.5">Step 1 of 2: Select Audience, Details, Subject &amp; Topic</p>
                       </div>
                     </div>
 
@@ -4031,7 +4300,7 @@ export default function App() {
                       </div>
                     )}
 
-                    {/* Visible Fields Only: I am preparing for (Stream), Subject, Topic */}
+                    {/* Visible Fields: Audience, Audience-Specific Details, Subject, Topic */}
                     <div className="space-y-4">
                       {/* I am preparing for (Educational Stream Level) */}
                       <div className="space-y-1.5">
@@ -4051,7 +4320,10 @@ export default function App() {
                               <button
                                 key={tab.id}
                                 type="button"
+                                data-testid={`audience-tab-${tab.id}`}
+                                aria-pressed={isSelected}
                                 onClick={() => {
+                                  if (isSelected) return;
                                   let defaultBoard = 'Advanced Masterclass';
                                   let defaultGrade = 'Self-Paced';
                                   let defaultSubject = 'Creative Writing';
@@ -4068,19 +4340,20 @@ export default function App() {
                                     defaultTopic = 'Neural Networks and Deep Learning';
                                   } else if (tab.id === 'Competitive') {
                                     defaultBoard = 'UPSC';
-                                    defaultGrade = 'Prelims Phase';
+                                    defaultGrade = '';
                                     defaultSubject = 'Indian Polity';
                                     defaultTopic = 'Fundamental Rights';
                                   }
                                   updateAcademicConfig({
-                                    educationLevel: tab.id as any,
+                                    educationLevel: tab.id as AudienceLevel,
                                     board: defaultBoard,
+                                    boardState: '',
                                     gradeLevel: defaultGrade,
                                     subject: defaultSubject,
                                     topic: defaultTopic
                                   });
                                 }}
-                                className={`flex items-center gap-1.5 p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                                className={`flex items-center gap-1.5 p-2.5 rounded-xl border text-left transition-all cursor-pointer min-w-0 ${
                                   isSelected 
                                     ? 'bg-[#1e3a8a] border-[#1e3a8a] text-white shadow-md' 
                                     : 'bg-[#fcfaf4] border-[#e4dcc4] text-[#7c755d] hover:bg-[#f5efe0]'
@@ -4094,97 +4367,220 @@ export default function App() {
                         </div>
                       </div>
 
+                      {/* Audience-Specific Fields (Visibly before Subject & Topic) */}
+                      {(user.educationLevel || 'Personal') === 'School' && (
+                        <div className="space-y-3" data-testid="school-fields">
+                          <div className="grid grid-cols-2 gap-2.5">
+                            <div className="space-y-1 min-w-0">
+                              <label htmlFor="challenge-board-select" className="text-[10px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
+                                <span>Board</span>
+                                <span className="text-rose-700" aria-hidden="true">*</span>
+                              </label>
+                              <select
+                                id="challenge-board-select"
+                                data-testid="board-select"
+                                required
+                                value={user.board || ''}
+                                onChange={e => {
+                                  const nextBoard = e.target.value;
+                                  updateAcademicConfig({
+                                    board: nextBoard,
+                                    boardState: nextBoard === 'State Board' ? (user.boardState || '') : ''
+                                  });
+                                }}
+                                className="w-full min-w-0 px-3 py-3 text-xs md:text-sm rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-2 focus:ring-[#1e3a8a] font-bold"
+                              >
+                                <option value="">Select Board</option>
+                                {SCHOOL_BOARD_OPTIONS.map(opt => (
+                                  <option key={opt} value={opt}>{opt}</option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="space-y-1 min-w-0">
+                              <label htmlFor="challenge-class-select" className="text-[10px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
+                                <span>Class</span>
+                                <span className="text-rose-700" aria-hidden="true">*</span>
+                              </label>
+                              <select
+                                id="challenge-class-select"
+                                data-testid="class-select"
+                                required
+                                value={normalizeSchoolClass(user.gradeLevel)}
+                                onChange={e => updateAcademicConfig({ gradeLevel: e.target.value })}
+                                className="w-full min-w-0 px-3 py-3 text-xs md:text-sm rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-2 focus:ring-[#1e3a8a] font-bold"
+                              >
+                                <option value="">Select Class</option>
+                                {SCHOOL_CLASS_OPTIONS.map(cls => (
+                                  <option key={cls} value={String(cls)}>Class {cls}</option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+
+                          {user.board === 'State Board' && (
+                            <div className="space-y-1 min-w-0">
+                              <label htmlFor="challenge-state-select" className="text-[10px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
+                                <span>State</span>
+                                <span className="text-rose-700" aria-hidden="true">*</span>
+                              </label>
+                              <select
+                                id="challenge-state-select"
+                                data-testid="state-select"
+                                required
+                                value={user.boardState || ''}
+                                onChange={e => updateAcademicConfig({ boardState: e.target.value })}
+                                className="w-full min-w-0 px-3 py-3 text-xs md:text-sm rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-2 focus:ring-[#1e3a8a] font-bold"
+                              >
+                                <option value="">Select State</option>
+                                {STATE_BOARD_STATES.map(st => (
+                                  <option key={st} value={st}>{st}</option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {(user.educationLevel || 'Personal') === 'College' && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5" data-testid="college-fields">
+                          <div className="space-y-1 min-w-0">
+                            <label htmlFor="challenge-course-input" className="text-[10px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
+                              <span>Course</span>
+                            </label>
+                            <input
+                              id="challenge-course-input"
+                              data-testid="college-course-input"
+                              type="text"
+                              value={user.board || ''}
+                              onChange={e => updateAcademicConfig({ board: e.target.value })}
+                              className="w-full min-w-0 px-3.5 py-3 text-xs md:text-sm rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-2 focus:ring-[#1e3a8a] font-bold"
+                              placeholder="e.g. Computer Science, B.Com"
+                            />
+                          </div>
+                          <div className="space-y-1 min-w-0">
+                            <label htmlFor="challenge-year-select" className="text-[10px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
+                              <span>Year</span>
+                            </label>
+                            <select
+                              id="challenge-year-select"
+                              data-testid="college-year-select"
+                              value={COLLEGE_YEAR_OPTIONS.includes((user.gradeLevel || '') as typeof COLLEGE_YEAR_OPTIONS[number]) ? user.gradeLevel : ''}
+                              onChange={e => updateAcademicConfig({ gradeLevel: e.target.value })}
+                              className="w-full min-w-0 px-3 py-3 text-xs md:text-sm rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-2 focus:ring-[#1e3a8a] font-bold"
+                            >
+                              <option value="">Select Year</option>
+                              {COLLEGE_YEAR_OPTIONS.map(yr => (
+                                <option key={yr} value={yr}>{yr}</option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                      )}
+
+                      {(user.educationLevel || 'Personal') === 'Competitive' && (
+                        <div className="space-y-1 min-w-0" data-testid="competitive-fields">
+                          <label htmlFor="challenge-exam-input" className="text-[10px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
+                            <span>Exam</span>
+                          </label>
+                          <input
+                            id="challenge-exam-input"
+                            data-testid="competitive-exam-input"
+                            type="text"
+                            list="competitive-exam-options"
+                            value={user.board || ''}
+                            onChange={e => updateAcademicConfig({ board: e.target.value })}
+                            className="w-full min-w-0 px-3.5 py-3 text-xs md:text-sm rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-2 focus:ring-[#1e3a8a] font-bold"
+                            placeholder="Select or type exam (e.g. UPSC, JEE, NEET, TNPSC)"
+                          />
+                          <datalist id="competitive-exam-options">
+                            {COMPETITIVE_EXAM_OPTIONS.map(ex => (
+                              <option key={ex} value={ex} />
+                            ))}
+                          </datalist>
+                        </div>
+                      )}
+
+                      {(user.educationLevel || 'Personal') === 'Personal' && (
+                        <p data-testid="personal-optional-note" className="text-[11px] font-body font-medium text-[#5c5643] bg-[#f5efe0] border border-[#e4dcc4] rounded-xl px-3.5 py-2">
+                          Board and Class are <span className="font-bold text-[#1e293b]">optional</span> for Personal Study. Enter any subject and topic below.
+                        </p>
+                      )}
+
                       {/* Subject & Topic Full Width on Mobile */}
                       <div className="space-y-3">
                         <div className="space-y-1">
-                          <label className="text-[10px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
+                          <label htmlFor="challenge-subject-input" className="text-[10px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
                             <HelpCircle className="w-3.5 h-3.5" /> Subject
                           </label>
                           <input 
+                            id="challenge-subject-input"
+                            data-testid="subject-input"
                             type="text" 
                             value={user.subject}
                             onChange={e => updateAcademicConfig({ subject: e.target.value })}
-                            className="w-full px-4 py-3 text-xs md:text-sm rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-2 focus:ring-[#1e3a8a] font-bold"
-                            placeholder="Subject (e.g. Creative Writing)"
+                            className="w-full min-w-0 px-4 py-3 text-xs md:text-sm rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-2 focus:ring-[#1e3a8a] font-bold"
+                            placeholder={(user.educationLevel || 'Personal') === 'School' ? 'Subject (e.g. Science, Maths)' : 'Subject (e.g. Creative Writing)'}
                           />
                         </div>
 
                         <div className="space-y-1">
-                          <label className="text-[10px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
+                          <label htmlFor="challenge-topic-input" className="text-[10px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
                             <Sparkles className="w-3.5 h-3.5" /> Topic
                           </label>
                           <input 
+                            id="challenge-topic-input"
+                            data-testid="topic-input"
                             type="text" 
                             value={user.topic}
                             onChange={e => updateAcademicConfig({ topic: e.target.value })}
-                            className="w-full px-4 py-3 text-xs md:text-sm rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-2 focus:ring-[#1e3a8a] font-bold"
-                            placeholder="Topic (e.g. Plot Structure and Narrative)"
+                            className="w-full min-w-0 px-4 py-3 text-xs md:text-sm rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-2 focus:ring-[#1e3a8a] font-bold"
+                            placeholder={(user.educationLevel || 'Personal') === 'School' ? 'Topic (e.g. Photosynthesis, Fractions)' : 'Topic (e.g. Plot Structure and Narrative)'}
                           />
                         </div>
 
                         <div className="space-y-1">
-                          <label className="text-[10px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
+                          <label htmlFor="challenge-student-name-input" className="text-[10px] font-headline font-extrabold uppercase tracking-widest text-[#7c755d] flex items-center gap-1">
                             <User className="w-3.5 h-3.5" /> Student Name (Optional)
                           </label>
                           <input 
+                            id="challenge-student-name-input"
                             type="text" 
                             value={user.name}
                             onChange={e => syncLocalUserProfile({ ...user, name: e.target.value })}
-                            className="w-full px-4 py-3 text-xs md:text-sm rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-2 focus:ring-[#1e3a8a] font-bold"
+                            className="w-full min-w-0 px-4 py-3 text-xs md:text-sm rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] focus:outline-none focus:ring-2 focus:ring-[#1e3a8a] font-bold"
                             placeholder="Enter your name or nickname"
                           />
                         </div>
                       </div>
 
-                      {/* Advanced Options Collapsed Accordion */}
+                      {/* Advanced Options Collapsed Accordion (Timer and Start Level only) */}
                       <div className="pt-2 border-t border-[#e4dcc4]">
                         <button
                           type="button"
+                          data-testid="advanced-options-toggle"
+                          aria-expanded={showAdvancedOptions}
                           onClick={() => setShowAdvancedOptions(!showAdvancedOptions)}
                           className="text-[10px] font-headline font-extrabold uppercase tracking-wider text-[#1e3a8a] hover:underline flex items-center gap-1 cursor-pointer"
                         >
-                          <span>{showAdvancedOptions ? '▲ Hide Advanced Options (Board/Class, Timer, Start Level)' : '▼ Show Advanced Options (Board/Class, Timer, Start Level)'}</span>
+                          <span>{showAdvancedOptions ? '▲ Hide Advanced Options (Timer, Start Level)' : '▼ Show Advanced Options (Timer, Start Level)'}</span>
                         </button>
 
                         {showAdvancedOptions && (
-                          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="space-y-3 pt-3">
-                            {(user.educationLevel || 'Personal') === 'School' && (
-                              <div className="grid grid-cols-2 gap-2">
-                                <div className="space-y-1">
-                                  <label className="text-[9px] font-headline font-extrabold uppercase text-[#7c755d]">Board</label>
-                                  <select
-                                    value={user.board || 'CBSE'}
-                                    onChange={e => updateAcademicConfig({ board: e.target.value })}
-                                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] font-bold"
-                                  >
-                                    <option value="CBSE">CBSE</option>
-                                    <option value="ICSE">ICSE</option>
-                                    <option value="IGCSE">IGCSE</option>
-                                    <option value="State Board">State Board</option>
-                                  </select>
-                                </div>
-                                <div className="space-y-1">
-                                  <label className="text-[9px] font-headline font-extrabold uppercase text-[#7c755d]">Grade</label>
-                                  <select
-                                    value={user.gradeLevel}
-                                    onChange={e => updateAcademicConfig({ gradeLevel: e.target.value })}
-                                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] font-bold"
-                                  >
-                                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(g => (
-                                      <option key={g} value={String(g)}>Grade {g}</option>
-                                    ))}
-                                  </select>
-                                </div>
-                              </div>
-                            )}
-
+                          <motion.div
+                            data-testid="advanced-options-panel"
+                            initial={{ opacity: 0, height: 0 }}
+                            animate={{ opacity: 1, height: 'auto' }}
+                            className="space-y-3 pt-3"
+                          >
                             <div className="grid grid-cols-2 gap-2">
-                              <div className="space-y-1">
-                                <label className="text-[9px] font-headline font-extrabold uppercase text-[#7c755d]">Time per question</label>
+                              <div className="space-y-1 min-w-0">
+                                <label htmlFor="challenge-timer-select" className="text-[9px] font-headline font-extrabold uppercase text-[#7c755d]">Time per question</label>
                                 <select
+                                  id="challenge-timer-select"
+                                  data-testid="timer-select"
                                   value={individualTimer}
                                   onChange={e => setIndividualTimer(Number(e.target.value))}
-                                  className="w-full px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] font-bold"
+                                  className="w-full min-w-0 px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] font-bold"
                                 >
                                   <option value={45}>45 Seconds</option>
                                   <option value={30}>30 Seconds</option>
@@ -4192,12 +4588,14 @@ export default function App() {
                                   <option value={0}>Untimed Practice</option>
                                 </select>
                               </div>
-                              <div className="space-y-1">
-                                <label className="text-[9px] font-headline font-extrabold uppercase text-[#7c755d]">Start level</label>
+                              <div className="space-y-1 min-w-0">
+                                <label htmlFor="challenge-start-level-select" className="text-[9px] font-headline font-extrabold uppercase text-[#7c755d]">Start level</label>
                                 <select
+                                  id="challenge-start-level-select"
+                                  data-testid="start-level-select"
                                   value={user.level || 1}
                                   onChange={e => syncLocalUserProfile({ ...user, level: Number(e.target.value) || 1 })}
-                                  className="w-full px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] font-bold"
+                                  className="w-full min-w-0 px-3 py-2 text-xs rounded-xl bg-[#fcfaf4] border border-[#e4dcc4] text-[#1e293b] font-bold"
                                 >
                                   {[1, 2, 3, 4, 5].map(lvl => (
                                     <option key={lvl} value={lvl}>Level {lvl} ({getLevelDifficultyInfo(lvl).name})</option>
@@ -4248,11 +4646,30 @@ export default function App() {
                         data-testid="sticky-start-bar"
                         className="sticky bottom-0 z-20 -mx-5 md:-mx-7 px-5 md:px-7 pt-3 pb-3 -mb-5 md:-mb-7 rounded-b-[2rem] border-t border-[#e4dcc4] bg-[#faf6eb]/95 backdrop-blur-sm"
                       >
+                        {formValidationError && (
+                          <div
+                            data-testid="form-validation-error"
+                            role="alert"
+                            className="mb-2.5 px-3 py-2 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-[11px] font-body font-bold flex items-start gap-2"
+                          >
+                            <Info className="w-3.5 h-3.5 text-rose-700 flex-none mt-0.5" />
+                            <span>{formValidationError}</span>
+                          </div>
+                        )}
                         <button 
                           type="button"
+                          data-testid="play-challenge-button"
                           onClick={() => {
-                            trackAnalyticsEvent('challenge_start', { topic: user.topic, level: user.level || 1 });
-                            initiateDiagnosis(user.level || 1);
+                            const latest = userRef.current;
+                            const validationErr = validateChallengeConfig(latest, selectedMaterialIdsRef.current.length > 0);
+                            if (validationErr) {
+                              setFormValidationError(validationErr);
+                              return;
+                            }
+                            setFormValidationError(null);
+                            const startLevel = latest.level || 1;
+                            trackChallengeStart(latest, startLevel, { source: 'form' });
+                            initiateDiagnosis(startLevel);
                           }}
                           className="w-full h-14 px-4 rounded-2xl text-[11px] sm:text-xs font-headline font-black uppercase tracking-wider bg-[#1e3a8a] hover:bg-[#172554] text-white flex items-center justify-center gap-2 transition-all shadow-xl shadow-[#1e3a8a]/30 cursor-pointer"
                         >
@@ -5020,8 +5437,18 @@ export default function App() {
             const shareUrl = buildChallengeShareUrl(activeQuiz);
             const shareMessage = `I scored ${activeQuiz.score}/${totalQ} (${speedFeedback.label}) on "${activeQuiz.profile.topic}" Level ${completedLevel} in ScholarEarn. Can you beat my speed?`;
             const whatsappHref = `https://wa.me/?text=${encodeURIComponent(`${shareMessage} ${shareUrl}`)}`;
+            const schoolBoardLabel = activeQuiz.profile.board
+              ? activeQuiz.profile.board === 'State Board' && activeQuiz.profile.boardState
+                ? `State Board (${activeQuiz.profile.boardState})`
+                : activeQuiz.profile.board
+              : '';
             const subtitle = activeQuiz.profile.educationLevel === 'School'
-              ? `Grade ${activeQuiz.profile.gradeLevel} · ${activeQuiz.profile.subject} · ${activeQuiz.profile.topic}`
+              ? [
+                  schoolBoardLabel,
+                  activeQuiz.profile.gradeLevel ? `Class ${normalizeSchoolClass(activeQuiz.profile.gradeLevel) || activeQuiz.profile.gradeLevel}` : '',
+                  activeQuiz.profile.subject,
+                  activeQuiz.profile.topic
+                ].filter(Boolean).join(' · ')
               : `${activeQuiz.profile.subject} · ${activeQuiz.profile.topic}`;
 
             return (
@@ -5189,11 +5616,7 @@ export default function App() {
                             from_level: completedLevel,
                             level: completedLevel + 1
                           });
-                          trackAnalyticsEvent('challenge_start', {
-                            topic: activeQuiz.profile.topic,
-                            level: completedLevel + 1,
-                            source: 'next_level'
-                          });
+                          trackChallengeStart(activeQuiz.profile, completedLevel + 1, { source: 'next_level' });
                           initiateDiagnosis(completedLevel + 1);
                         }} 
                         className="h-13 rounded-xl font-headline font-extrabold uppercase tracking-wider text-xs bg-[#2563eb] hover:bg-[#1d4ed8] text-white shadow-xl flex items-center justify-center gap-2 cursor-pointer"
@@ -5203,11 +5626,7 @@ export default function App() {
                       </Button>
                       <Button 
                         onClick={() => {
-                          trackAnalyticsEvent('challenge_start', {
-                            topic: activeQuiz.profile.topic,
-                            level: completedLevel,
-                            source: 'replay'
-                          });
+                          trackChallengeStart(activeQuiz.profile, completedLevel, { source: 'replay' });
                           initiateDiagnosis(completedLevel);
                         }} 
                         variant="outline" 
@@ -5219,11 +5638,7 @@ export default function App() {
                   ) : (
                     <Button 
                       onClick={() => {
-                        trackAnalyticsEvent('challenge_start', {
-                          topic: activeQuiz.profile.topic,
-                          level: completedLevel,
-                          source: 'retry'
-                        });
+                        trackChallengeStart(activeQuiz.profile, completedLevel, { source: 'retry' });
                         initiateDiagnosis(completedLevel);
                       }} 
                       className="h-13 rounded-xl font-headline font-extrabold uppercase tracking-wider text-xs bg-[#2563eb] hover:bg-[#1d4ed8] text-white shadow-xl flex items-center justify-center gap-2 cursor-pointer"
@@ -5369,7 +5784,7 @@ export default function App() {
             selectedIds={selectedMaterialIds}
             onClearSelection={clearMaterialSelection}
             onStartDiagnosticFromSelected={() => {
-              trackAnalyticsEvent('challenge_start', { topic: 'study_library', level: user.level || 1, source: 'study_library' });
+              trackChallengeStart(userRef.current, user.level || 1, { source: 'study_library', topicOverride: 'study_library' });
               initiateDiagnosis(user.level || 1);
             }}
             onStartClassroomFromSelected={launchClassroomBattleSetup}

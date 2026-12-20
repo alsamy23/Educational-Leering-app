@@ -511,7 +511,8 @@ export const generateQuizQuestions = async (
   onQuestionGenerated?: (question: QuizQuestion, index: number) => void,
   previousQuestions: string[] = [],
   sourceTitles: string[] = [],
-  externalSignal?: AbortSignal
+  externalSignal?: AbortSignal,
+  questionTimer?: number
 ): Promise<QuizQuestion[]> => {
   const controller = new AbortController();
   let timedOut = false;
@@ -561,7 +562,8 @@ export const generateQuizQuestions = async (
         seedOverride,
         sourceMaterial,
         sourceTitles,
-        previousQuestions
+        previousQuestions,
+        questionTimer
       })
     });
 

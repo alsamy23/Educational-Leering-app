@@ -52,7 +52,8 @@ export interface UserProfile {
   gradeLevel: string;
   section?: string;
   subject: string;
-  board?: string; // e.g. CBSE, ICSE, IGCSE, State Board, or Major stream
+  board?: string; // e.g. CBSE, ICSE, State Board, IB, Cambridge, Other / Not sure, or Course/Exam
+  boardState?: string; // State selected when educationLevel === 'School' and board === 'State Board'
   boardPattern?: string; // e.g. 'Mixed Board Pattern', 'MCQ Focus', 'Assertion-Reasoning Focus', 'Case Study & Passage-Based Focus', 'Competency & Application Focus'
   focus: StudyFocus;
   topic: string;

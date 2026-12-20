@@ -396,8 +396,81 @@ Reason (R): [Supporting, contradictory, or causal statement regarding the assert
   };
 }
 
-function buildDifficultyCalibrationPrompt(level, eduLevel, board, gradeLevel, subject, topic, hasSourceMaterial = false, sourceTitles = []) {
+function getAudienceDisplayLabel(eduLevel) {
+  if (eduLevel === 'School') return 'School (K-12)';
+  if (eduLevel === 'College') return 'College Degree';
+  if (eduLevel === 'Competitive') return 'Competitive Exam';
+  return 'Personal Study';
+}
+
+function getCurriculumAlignmentGuidance(eduLevel, board, boardState, classDisplay) {
+  if (eduLevel === 'School') {
+    const b = String(board || '').trim();
+    if (/^cbse$/i.test(b)) {
+      return `Follow the official NCERT / CBSE textbook syllabus, standard NCERT terminology, chapter scope, and CBSE competency-based question style for ${classDisplay}.`;
+    }
+    if (/^icse$/i.test(b)) {
+      return `Follow the official CISCE / ICSE (or ISC for Classes 11-12) curriculum scope, detailed conceptual precision, and structured terminology for ${classDisplay}.`;
+    }
+    if (/^state board$/i.test(b)) {
+      const st = String(boardState || '').trim().toLowerCase();
+      if (st === 'tamil nadu') {
+        return `Follow the Tamil Nadu State Board (Samacheer Kalvi) syllabus, textbook terminology, units, and chapter progression for ${classDisplay}.`;
+      }
+      if (st === 'kerala') {
+        return `Follow the Kerala State Board (SCERT Kerala) syllabus, activity-oriented textbook framing, and terminology for ${classDisplay}.`;
+      }
+      if (st === 'karnataka') {
+        return `Follow the Karnataka State Board (KTBS / DSERT / PU) syllabus, terminology, and chapter progression for ${classDisplay}.`;
+      }
+      if (st === 'andhra pradesh') {
+        return `Follow the Andhra Pradesh State Board (SCERT AP) syllabus, textbook terminology, and chapter scope for ${classDisplay}.`;
+      }
+      if (st === 'telangana') {
+        return `Follow the Telangana State Board (SCERT Telangana) syllabus, textbook terminology, and chapter scope for ${classDisplay}.`;
+      }
+      if (st === 'maharashtra') {
+        return `Follow the Maharashtra State Board (Balbharati / MSBSHSE) syllabus, textbook terminology, and chapter scope for ${classDisplay}.`;
+      }
+      return `Follow the ${boardState ? `${boardState} ` : ''}State Board school textbook syllabus, clear standard terminology, and chapter scope for ${classDisplay}.`;
+    }
+    if (/^ib$/i.test(b)) {
+      return `Follow the International Baccalaureate (PYP/MYP/DP as appropriate for ${classDisplay}) inquiry-based conceptual framework, command terms, and international terminology.`;
+    }
+    if (/^cambridge/i.test(b) || /^igcse$/i.test(b)) {
+      return `Follow the Cambridge International (Primary / Lower Secondary / IGCSE / AS & A Level as appropriate for ${classDisplay}) syllabus scope, command words, and terminology.`;
+    }
+    return `Follow an age-appropriate standard school curriculum for ${classDisplay} using clear, universally understood textbook terminology.`;
+  }
+  if (eduLevel === 'College') {
+    return `Match university-level ${board || 'undergraduate'} coursework (${classDisplay}) rigor, academic terminology, and analytical depth.`;
+  }
+  if (eduLevel === 'Competitive') {
+    return `Match official ${board || 'competitive entrance'} examination rigor, question framing, terminology, and realistic trap distractors.`;
+  }
+  return 'Write clear, accurate, engaging self-paced mastery questions anchored strictly to the chosen subject and topic, avoiding unnecessary school-board jargon.';
+}
+
+function getTimerPacingGuidance(questionTimer) {
+  const num = Number(questionTimer);
+  if (Number.isFinite(num) && num === 0) {
+    return 'Untimed practice mode: prioritize conceptual accuracy and thorough reasoning without artificially compressing stem reading length.';
+  }
+  if (Number.isFinite(num) && num > 0 && num <= 30) {
+    return `${num} seconds per question (fast speed drill): keep stems crisp, focused, and unambiguous so a prepared student can read, solve, and pick an option cleanly within ${num} seconds. Avoid overly long multi-step arithmetic.`;
+  }
+  if (Number.isFinite(num) && num > 30 && num <= 45) {
+    return `${num} seconds per question (standard timed exam pace): keep stems concise and calibrated for accurate recall or quick 1-2 step reasoning within ${num} seconds.`;
+  }
+  if (Number.isFinite(num) && num > 45) {
+    return `${num} seconds per question (extended timed pace): allows slightly richer reasoning, interpretation, or 2-3 step calculations while staying solvable within ${num} seconds.`;
+  }
+  return '45 seconds per question (standard timed exam pace): keep stems concise and solvable accurately within 45 seconds.';
+}
+
+function buildDifficultyCalibrationPrompt(level, eduLevel, boardDisplay, classDisplay, subject, topic, hasSourceMaterial = false, sourceTitles = []) {
   const safeLevel = Math.max(1, Number(level) || 1);
+  const audienceLabel = getAudienceDisplayLabel(eduLevel);
   const effectiveFocusLabel = hasSourceMaterial
     ? (sourceTitles.length > 0 ? sourceTitles.join(', ') : topic || 'Selected Study Library Notes')
     : topic;
@@ -415,7 +488,7 @@ function buildDifficultyCalibrationPrompt(level, eduLevel, board, gradeLevel, su
       : safeLevel === 3
       ? `LV 3 · BOARD RIGOR — BLOOM'S TAXONOMY: MULTI-STEP APPLICATION & ANALYSIS:
 - Bloom Stage: Multi-step Application -> Analysis.
-- Match rigorous ${board} ${gradeLevel} assessment questions for "${effectiveFocusLabel}".
+- Match rigorous ${boardDisplay} ${classDisplay} assessment questions for "${effectiveFocusLabel}".
 - Include multi-step quantitative/logical problems, experimental/scenario reasoning, Assertion-Reasoning validation, and Case-Based analysis.`
       : safeLevel === 4
       ? `LV 4 · ADVANCED HOTS — BLOOM'S TAXONOMY: ANALYSIS & HIGHER-ORDER SYNTHESIS:
@@ -431,9 +504,9 @@ function buildDifficultyCalibrationPrompt(level, eduLevel, board, gradeLevel, su
     return `
 STRICT STUDY LIBRARY SOURCE LOCK (NON-NEGOTIABLE):
 - Active Study Library Source(s): ${sourceTitles.length > 0 ? sourceTitles.join(' | ') : effectiveFocusLabel}
-- Stream: ${eduLevel} | Curriculum/Exam: ${board} | Stage: ${gradeLevel} | Format Calibration ONLY
+- Audience: ${audienceLabel} | Curriculum/Exam: ${boardDisplay} | Stage: ${classDisplay} | Format Calibration ONLY
 - EVERY SINGLE QUESTION (all 5) MUST BE GENERATED DIRECTLY AND EXCLUSIVELY FROM THE UPLOADED/SELECTED STUDY LIBRARY SOURCE MATERIAL PROVIDED BELOW.
-- DO NOT fall back to unrelated Mastery Configurator topics or external textbook chapters! If the Study Library notes cover Biology, History, AI, Law, or Finance, ALL questions MUST test those exact notes.
+- DO NOT fall back to unrelated topics or external textbook chapters! If the Study Library notes cover Biology, History, AI, Law, or Finance, ALL questions MUST test those exact notes.
 - NEVER generate vague or generic placeholder questions ("study strategies", "Stage 1 Input Preparation", etc.).
 
 PROGRESSIVE DIFFICULTY TIER (CURRENT TARGET: LEVEL ${safeLevel}):
@@ -443,9 +516,9 @@ ${tierDescription}
 
   return `
 STRICT SYLLABUS BOUNDARY LOCK (NON-NEGOTIABLE):
-- Stream: ${eduLevel} | Curriculum/Board: ${board} | Stage/Grade: ${gradeLevel} | Subject: ${subject} | Chapter/Topic: "${topic}"
-- EVERY SINGLE QUESTION MUST BE 100% INSIDE THE OFFICIAL ${board} ${gradeLevel} ${subject} SYLLABUS FOR "${topic}".
-- NEVER drift into higher grades (e.g., if Grade 10, NEVER use Grade 11/12 or university formulas/topics; if Grade 8, NEVER use Grade 10/12 topics) and NEVER drift into unrelated chapters!
+- Audience: ${audienceLabel} | Curriculum/Board: ${boardDisplay} | Class/Stage: ${classDisplay} | Subject: ${subject} | Chapter/Topic: "${topic}"
+- EVERY SINGLE QUESTION MUST BE 100% INSIDE THE OFFICIAL ${boardDisplay} ${classDisplay} ${subject} SYLLABUS FOR "${topic}".
+- NEVER drift into higher classes/grades (e.g., if Class 10, NEVER use Class 11/12 or university formulas/topics; if Class 8, NEVER use Class 10/12 topics) and NEVER drift into unrelated chapters!
 - Difficulty MUST be built strictly by increasing conceptual depth, multi-step reasoning, inverse deduction, and distractor subtlety ON THIS EXACT TOPIC ("${topic}").
 - NEVER generate vague, meta, or generic placeholder questions (such as questions about "study strategies", "topper habits", "Stage 1 Input Preparation", or generic systems not grounded in real facts/equations of "${topic}").
 
@@ -454,15 +527,52 @@ ${tierDescription}
 `;
 }
 
-function buildQuizPrompt(params) {
-  const { profile, isMockMode, groupName, topic, difficulty, seed, sourceMaterial, sourceTitles = [], previousQuestions = [] } = params;
-  const gradeInt = parseInt(profile.gradeLevel) || 10;
-  const eduLevel = profile.educationLevel || 'School';
-  const board = profile.board || 'CBSE';
+export function buildQuizPrompt(params) {
+  const {
+    profile = {},
+    isMockMode,
+    groupName,
+    topic,
+    difficulty,
+    seed,
+    sourceMaterial,
+    sourceTitles = [],
+    previousQuestions = [],
+    questionTimer
+  } = params;
+
+  const eduLevel = ['School', 'College', 'Competitive', 'Personal'].includes(profile.educationLevel)
+    ? profile.educationLevel
+    : 'School';
+  const audienceLabel = getAudienceDisplayLabel(eduLevel);
+  const rawGradeStr = String(profile.gradeLevel || '').trim();
+  const strippedGrade = rawGradeStr.replace(/^(class|grade|std\.?|standard)\s*/i, '').trim();
+  const parsedGradeInt = parseInt(strippedGrade, 10);
+  const gradeInt = Number.isFinite(parsedGradeInt) && parsedGradeInt >= 1 && parsedGradeInt <= 12 ? parsedGradeInt : 10;
+
+  const rawBoard = String(profile.board || '').trim().slice(0, 80);
+  const board = rawBoard || (eduLevel === 'School' ? 'CBSE' : eduLevel === 'Personal' ? 'Self-Paced Study' : 'General');
+  const boardState =
+    eduLevel === 'School' && /^state board$/i.test(board) && profile.boardState
+      ? String(profile.boardState).trim().slice(0, 60)
+      : '';
+  const boardDisplay = boardState ? `${board} (${boardState})` : board;
+  const classDisplay =
+    eduLevel === 'School'
+      ? `Class ${gradeInt}`
+      : rawGradeStr || (eduLevel === 'College' ? 'Undergraduate' : eduLevel === 'Competitive' ? 'Standard Stage' : 'Self-Paced');
+
+  const rawTimer = questionTimer ?? profile.questionTimer;
+  const parsedTimer = rawTimer !== undefined && rawTimer !== null && rawTimer !== '' ? Number(rawTimer) : 45;
+  const safeTimer = Number.isFinite(parsedTimer) && parsedTimer >= 0 ? Math.round(parsedTimer) : 45;
+  const timerLabel = safeTimer === 0 ? 'Untimed' : `${safeTimer} seconds per question`;
+
   const currentLevel = Math.max(1, Number(profile.level) || 1);
   const clippedSource = sourceMaterial ? String(sourceMaterial).trim().slice(0, 60000) : '';
   const hasSourceMaterial = clippedSource.length > 0;
   const activeSourceLabel = sourceTitles.length > 0 ? sourceTitles.join(' + ') : topic;
+  const curriculumGuidance = getCurriculumAlignmentGuidance(eduLevel, board, boardState, classDisplay);
+  const timerPacingGuidance = getTimerPacingGuidance(safeTimer);
 
   const focusContext = hasSourceMaterial
     ? `Level ${currentLevel} diagnostic questions grounded directly in the selected Study Library notes (${activeSourceLabel})`
@@ -480,20 +590,29 @@ function buildQuizPrompt(params) {
 
   let educationalSettingPrompt = '';
   if (eduLevel === 'School') {
-    educationalSettingPrompt = `ROLE: Senior Board Examination Author and NCERT/Curriculum Specialist for Grade ${profile.gradeLevel} (${board}).
-EDUCATION STREAM: School Education (K-12), Grade ${profile.gradeLevel}, Curriculum: ${board}.
-ACADEMIC BOUNDARY: ${hasSourceMaterial ? 'Match Grade ' + profile.gradeLevel + ' question clarity while deriving content strictly from the provided Study Library notes.' : `Strictly adhere to Grade ${profile.gradeLevel} ${board} textbook scope and terminology.`}`;
+    educationalSettingPrompt = `ROLE: Senior School Examination Author and Curriculum Specialist for ${classDisplay} (${boardDisplay}).
+AUDIENCE: ${audienceLabel}
+BOARD / CURRICULUM: ${boardDisplay}${boardState ? `\nSTATE: ${boardState}` : ''}
+CLASS: ${classDisplay}
+SYLLABUS ALIGNMENT: ${curriculumGuidance}
+ACADEMIC BOUNDARY: ${hasSourceMaterial ? `Match ${classDisplay} (${boardDisplay}) clarity while deriving content strictly from the provided Study Library notes.` : `Strictly adhere to ${classDisplay} ${boardDisplay} textbook scope, terminology, and difficulty.`}`;
   } else if (eduLevel === 'College') {
     educationalSettingPrompt = `ROLE: University Professor and Senior Lecturer.
-EDUCATION STREAM: College / Higher Education (${profile.gradeLevel || 'Undergraduate'}), Major: ${board}.
+AUDIENCE: ${audienceLabel}
+COURSE: ${board}
+YEAR / STAGE: ${classDisplay}
+SYLLABUS ALIGNMENT: ${curriculumGuidance}
 ACADEMIC BOUNDARY: Match undergraduate/postgraduate rigor strictly within the specified source/course topic.`;
   } else if (eduLevel === 'Competitive') {
     educationalSettingPrompt = `ROLE: Master Coach for Competitive Entrance Examinations (${board}).
-EDUCATION STREAM: Competitive Exam Prep, Stage: ${profile.gradeLevel || 'Main'}.
+AUDIENCE: ${audienceLabel}
+EXAM: ${board}
+SYLLABUS ALIGNMENT: ${curriculumGuidance}
 ACADEMIC BOUNDARY: Entrance-exam analytical rigor strictly aligned to ${hasSourceMaterial ? 'the provided Study Library notes' : `${board} syllabus for "${topic}"`}.`;
   } else {
-    educationalSettingPrompt = `ROLE: Expert Subject Mentor for Self-Paced Mastery (${board}).
-EDUCATION STREAM: Personal Upskilling (${profile.gradeLevel || 'Self-Paced'}).
+    educationalSettingPrompt = `ROLE: Expert Subject Mentor for Self-Paced Mastery.
+AUDIENCE: ${audienceLabel} (${classDisplay})
+SYLLABUS ALIGNMENT: ${curriculumGuidance}
 ACADEMIC BOUNDARY: Clear, accurate, practical mastery questions strictly on "${activeSourceLabel}".`;
   }
 
@@ -508,13 +627,16 @@ ACADEMIC BOUNDARY: Clear, accurate, practical mastery questions strictly on "${a
   const groundedInstruction = hasSourceMaterial
     ? `PRIMARY SOURCE MATERIAL MODE (SELECTED STUDY LIBRARY NOTES — EXCLUSIVE SOURCE):
 Active Study Library Titles: ${sourceTitles.length > 0 ? sourceTitles.join(', ') : activeSourceLabel}
-Generate ALL 5 questions DIRECTLY AND EXCLUSIVELY from the selected Study Library text below. Do NOT rely on or fall back to any unrelated Mastery Configurator topic.
+Generate ALL 5 questions DIRECTLY AND EXCLUSIVELY from the selected Study Library text below. Do NOT rely on or fall back to any unrelated topic.
 SOURCE MATERIAL:
 """
 ${clippedSource}
 """`
+    : eduLevel === 'School'
+    ? `CURRICULUM-BASELINE MODE (STRICT):
+Generate questions anchored directly to the official ${boardDisplay} ${classDisplay} ${profile.subject} textbook syllabus for "${topic}".`
     : `CURRICULUM-BASELINE MODE (STRICT):
-Generate questions anchored directly to the official ${eduLevel} ${board} Grade ${profile.gradeLevel} ${profile.subject} textbook syllabus for "${topic}".`;
+Generate questions anchored directly to ${audienceLabel} — ${boardDisplay} (${classDisplay}) ${profile.subject} for "${topic}".`;
 
   const { formatName: boardPatternFormat, systemDirective: boardPatternSystemDirective, promptDirective: boardPatternPromptDirective } =
     getBoardPatternPromptDirectives(profile.boardPattern);
@@ -522,8 +644,8 @@ Generate questions anchored directly to the official ${eduLevel} ${board} Grade 
   const difficultyPrompt = buildDifficultyCalibrationPrompt(
     currentLevel,
     eduLevel,
-    board,
-    profile.gradeLevel,
+    boardDisplay,
+    classDisplay,
     profile.subject,
     topic,
     hasSourceMaterial,
@@ -551,6 +673,8 @@ Subject: ${hasSourceMaterial ? activeSourceLabel : profile.subject}.
 Topic: ${activeSourceLabel}.
 Context: ${focusContext}.
 Target Board Format: ${boardPatternFormat}.
+Timer Per Question: ${timerLabel}.
+Pacing Calibration: ${timerPacingGuidance}
 ${languageInstruction}
 ${groupContext}
 ${difficultyContext}
@@ -565,22 +689,26 @@ ${antiRepeatBlock}
 TASK: Generate an array of EXACTLY 5 distinct, accurate questions grounded in "${activeSourceLabel}" at Progressive Level ${currentLevel} following "${boardPatternFormat}".
 
 QUALITY CHECKLIST:
-1. ${hasSourceMaterial ? `Every question MUST be directly derived from the facts, concepts, equations, or passages in the selected Study Library SOURCE MATERIAL (${activeSourceLabel}).` : `Every question MUST test real, concrete subject concepts/equations/facts from ${board} Grade ${profile.gradeLevel} ${profile.subject} — "${topic}".`}
-2. ${eduLevel === 'School' && gradeInt < 6 ? 'Use age-appropriate Grade ' + gradeInt + ' vocabulary while staying accurate.' : 'Provide rigorous conceptual & quantitative clarity expected on board exams.'}
-3. Never use vague abstractions or study-tip questions.
+1. ${hasSourceMaterial ? `Every question MUST be directly derived from the facts, concepts, equations, or passages in the selected Study Library SOURCE MATERIAL (${activeSourceLabel}).` : `Every question MUST test real, concrete subject concepts/equations/facts from ${boardDisplay} ${classDisplay} ${profile.subject} — "${topic}".`}
+2. ${eduLevel === 'School' && gradeInt < 6 ? `Use age-appropriate ${classDisplay} vocabulary while staying accurate.` : 'Provide clear conceptual & quantitative rigor matching the selected curriculum and exam style.'}
+3. Never use vague abstractions or study-tip questions. Respect the ${timerLabel} pacing guideline.
 4. Provide 4 distinct, plausible options (1 correct answer and 3 realistic misconception distractors), and populate ALL required keys: 'question', 'options', 'correctIndex', 'explanation', 'stepByStepSolution', 'commonMistakeNote', 'chapterTag', and 'topicTag'.
 5. In 'stepByStepSolution', write clear sequential steps (with formulas and explicit units for numericals). In 'commonMistakeNote', explicitly explain why the tempting wrong options are incorrect and what misconception traps students. In 'chapterTag', name the exact syllabus chapter/unit.
 6. Output valid JSON array of 5 items ONLY.
 `.trim();
 
-  const systemInstruction = `You are a Senior Board Examination Author and Academic Curriculum Master.
+  const systemInstruction = `You are a Senior Examination Author and Academic Curriculum Master.
 Output valid JSON only — an array of exactly 5 question objects with keys: question, options, correctIndex, explanation, stepByStepSolution, commonMistakeNote, chapterTag, topicTag, id, type, contextMaterial, inquiryPrompt.
+
+TARGET CONTEXT: Audience=${audienceLabel} | Board/Curriculum=${boardDisplay}${boardState ? ` | State=${boardState}` : ''} | Class/Stage=${classDisplay} | Subject=${hasSourceMaterial ? activeSourceLabel : profile.subject} | Level=${currentLevel} | Timer=${timerLabel}.
+SYLLABUS RULE: ${curriculumGuidance}
+PACING RULE: ${timerPacingGuidance}
 
 ${boardPatternSystemDirective}
 
 ${difficultyPrompt}
 
-CRITICAL: ${hasSourceMaterial ? `Ground 100% of your questions exclusively in the provided Study Library SOURCE MATERIAL (${activeSourceLabel}). Ignore any unrelated default topic.` : `Every question must stay strictly inside the ${board} Grade ${profile.gradeLevel} syllabus for "${topic}".`} Never output generic placeholders or study advice questions.
+CRITICAL: ${hasSourceMaterial ? `Ground 100% of your questions exclusively in the provided Study Library SOURCE MATERIAL (${activeSourceLabel}). Ignore any unrelated default topic.` : `Every question must stay strictly inside the ${boardDisplay} ${classDisplay} syllabus for "${topic}".`} Never output generic placeholders or study advice questions.
 ${groupName ? `This batch is specifically for Group ${groupName}. Ensure 100% uniqueness.` : ''}`;
 
   return { prompt, systemInstruction, boardPatternFormat };
@@ -638,6 +766,9 @@ export async function handleGenerateQuestions(req, res) {
     const sourceMaterial = body.sourceMaterial ? String(body.sourceMaterial) : undefined;
     const sourceTitles = Array.isArray(body.sourceTitles) ? body.sourceTitles.map((t) => String(t).trim()).filter(Boolean) : [];
     const previousQuestions = Array.isArray(body.previousQuestions) ? body.previousQuestions : [];
+    const rawTimer = body.questionTimer ?? body.timerSeconds ?? profile.questionTimer;
+    const parsedTimer = rawTimer !== undefined && rawTimer !== null && rawTimer !== '' ? Number(rawTimer) : 45;
+    const questionTimer = Number.isFinite(parsedTimer) && parsedTimer >= 0 ? Math.round(parsedTimer) : 45;
 
     const { prompt, systemInstruction } = buildQuizPrompt({
       profile,
@@ -648,7 +779,8 @@ export async function handleGenerateQuestions(req, res) {
       seed,
       sourceMaterial,
       sourceTitles,
-      previousQuestions
+      previousQuestions,
+      questionTimer
     });
 
     const deliveredQuestions = [];
@@ -871,7 +1003,8 @@ export async function handleGenerateQuestions(req, res) {
               seed,
               sourceMaterial: sourceMaterial ? String(sourceMaterial).trim().slice(0, 10000) : undefined,
               sourceTitles,
-              previousQuestions: previousQuestions.slice(-10)
+              previousQuestions: previousQuestions.slice(-10),
+              questionTimer
             })
           : { prompt, systemInstruction };
 
