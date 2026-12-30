@@ -153,7 +153,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ screen, onBack }) => {
       sections: [
         {
           heading: 'What ScholarEarn Is',
-          body: 'ScholarEarn is a gamified timed topic challenge platform. Students choose a topic, answer 5-question rounds against a timer, clear progressive levels, earn in-app badges, and improve both accuracy and exam speed.'
+          body: 'ScholarEarn is a teacher-built timed topic challenge platform, created by L Samy, a teacher with 15+ years of experience. It is made first for Classes 6-12 students: choose your board, class, subject and topic, answer 5-question rounds against a timer, clear Levels 1-5, and earn badges and points inside the app. Earn badges, not cash - there is no cash payment.'
         },
         {
           heading: 'Why Speed and Accuracy Together',
@@ -161,7 +161,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ screen, onBack }) => {
         },
         {
           heading: 'Contact',
-          body: 'Questions or feedback can be sent to alsamy36@gmail.com.'
+          body: 'Built by L Samy, teacher with 15+ years of experience. Questions, feedback, or data deletion requests can be sent to alsamy36@gmail.com.'
         }
       ]
     },
@@ -179,7 +179,15 @@ export const LegalPage: React.FC<LegalPageProps> = ({ screen, onBack }) => {
         },
         {
           heading: 'Question Generation & Analytics',
-          body: 'Topics and any study notes you select for a challenge are sent to the server solely to generate quiz questions. Basic usage events (such as challenge starts and completions) are measured with Google Analytics to improve the learning experience.'
+          body: 'Topics and any study notes you select for a challenge are sent to the server and to AI providers (Google Gemini, with Groq as a fallback) solely to generate quiz questions. Do not paste personal details, passwords, or another student\'s private information into study notes. Basic usage events (such as challenge starts and completions) are measured with Google Analytics to improve the learning experience. We do not sell personal data.'
+        },
+        {
+          heading: 'Children, Parents and Schools',
+          body: 'ScholarEarn is made for school students, mainly Classes 6-12. Students should use it with parent or school permission, as required under India\'s DPDP Act for children\'s data. Guest mode needs no email and keeps progress on the device, which is the minimum-data option. Schools and parents can ask us to delete a student\'s saved progress at any time.'
+        },
+        {
+          heading: 'Retention, Deletion and Export',
+          body: 'Guest data stays in your browser until you clear browser storage. Signed-in progress is kept while your account is active so your levels are not lost. To export or delete your saved data, email alsamy36@gmail.com from your sign-in email address and we will act on the request. Last updated: 30 December 2026.'
         }
       ]
     },
@@ -196,8 +204,16 @@ export const LegalPage: React.FC<LegalPageProps> = ({ screen, onBack }) => {
           body: 'Only upload or paste study material that you have permission to use for personal or classroom study.'
         },
         {
+          heading: 'AI Questions Can Be Wrong',
+          body: 'Questions and explanations are generated with AI help and can sometimes be wrong or incomplete. Always verify important answers with your textbook, teacher, or official syllabus before an exam. ScholarEarn is practice support, not an official board or exam authority.'
+        },
+        {
+          heading: 'Students, Parents and Schools',
+          body: 'Students, mainly Classes 6-12, should use ScholarEarn with parent or school permission. Rewards are badges and points inside the app only - no cash payment, prizes, or money can be earned or withdrawn.'
+        },
+        {
           heading: 'Fair Use & Availability',
-          body: 'Please do not attempt to abuse automated generation endpoints. When live AI generation is temporarily unavailable, you can use the built-in Offline Practice Set.'
+          body: 'Please do not attempt to abuse automated generation endpoints. When live AI generation is temporarily unavailable, you can use the built-in Offline Practice Set. Last updated: 30 December 2026.'
         }
       ]
     },
@@ -215,7 +231,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ screen, onBack }) => {
         },
         {
           heading: 'How Levels and Badges Unlock',
-          body: 'Score at least 3/5 correct answers (60%) in a challenge to unlock the next level (Levels 1 through 5). Existing milestone badges include First Steps (1 completed quiz), Quiz Master (10 quizzes), Centurion (100 points), Scholar (Level 5), and Elite (Level 10).'
+          body: 'Score at least 3/5 correct answers (60%) in a challenge to unlock the next level. There are five levels in total - Level 1 through Level 5, and Level 5 is the highest level. Points and badges stay inside the app.'
         }
       ]
     }

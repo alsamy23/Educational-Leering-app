@@ -4151,7 +4151,7 @@ export default function App() {
                   Know the answer? Answer it faster.
                 </h1>
                 <p className="text-[13px] md:text-base font-body text-slate-200 leading-snug md:leading-relaxed max-w-xl mx-auto">
-                  Pick your exam topic. Beat the timer, clear levels, and earn badges. Train accuracy and speed together, so known answers do not cost you exam time.
+                  For Classes 6-12: pick your board, class and topic. Beat the timer, clear Levels 1-5, and earn badges - not cash. Train accuracy and speed together, so known answers do not cost you exam time.
                 </p>
 
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2 md:gap-3 pt-1 md:pt-2">
@@ -4309,8 +4309,8 @@ export default function App() {
                         </label>
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                           {[
+                            { id: 'School', label: 'School (Classes 6-12)', icon: BookOpen },
                             { id: 'Personal', label: 'Personal Study', icon: Sparkles },
-                            { id: 'School', label: 'School (K-12)', icon: BookOpen },
                             { id: 'College', label: 'College Degree', icon: GraduationCap },
                             { id: 'Competitive', label: 'Competitive Exam', icon: Trophy }
                           ].map(tab => {

@@ -1,6 +1,14 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [{ "type": "host", "value": "www.scholarearn.com" }],
+      "destination": "https://scholarearn.com/:path*",
+      "permanent": true
+    }
+  ],
   "trailingSlash": false,
   "functions": {
     "api/**/*.ts": {
