@@ -1372,7 +1372,10 @@ export default function App() {
       case '/rewards':
         return AppScreen.LEGAL_REWARDS;
       default:
-        return AppScreen.NOT_FOUND;
+        // /topics and every board topic page are real indexable SEO pages,
+        // not 404s. Mapping them to NOT_FOUND made React set noindex and
+        // remove the canonical after hydration (Search Console flagged it).
+        return getSeoPageByPath(normalized) ? AppScreen.SEO_PILOT : AppScreen.NOT_FOUND;
     }
   });
   const [entryMobileTab, setEntryMobileTab] = useState<'profile' | 'library' | 'records'>('profile');
@@ -3635,7 +3638,7 @@ export default function App() {
       case '/rewards':
         return AppScreen.LEGAL_REWARDS;
       default:
-        return AppScreen.NOT_FOUND;
+        return getSeoPageByPath(normalized) ? AppScreen.SEO_PILOT : AppScreen.NOT_FOUND;
     }
   }, []);
 
@@ -3931,9 +3934,12 @@ export default function App() {
       [AppScreen.LEGAL_TERMS]: '/terms',
       [AppScreen.LEGAL_REWARDS]: '/rewards'
     };
-    const mappedPath = screenPathMap[currentScreen];
-    const seoPage = getSeoPageByPath(mappedPath || '/') || getSeoPageByPath('/')!;
     const currentPath = window.location.pathname || '/';
+    const mappedPath =
+      currentScreen === AppScreen.SEO_PILOT
+        ? getSeoPageByPath(currentPath)?.path || screenPathMap[currentScreen]
+        : screenPathMap[currentScreen];
+    const seoPage = getSeoPageByPath(mappedPath || '/') || getSeoPageByPath('/')!;
     const currentSearch = window.location.search || '';
     const isKnownCanonicalPath = Boolean(getSeoPageByPath(currentPath));
     const isPublicScreen = Boolean(mappedPath);
@@ -5735,14 +5741,26 @@ export default function App() {
           )}
 
           {/* SEO PILOT TOPIC PAGE */}
-          {currentScreen === AppScreen.SEO_PILOT && (
-            <motion.div key="seo_pilot" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="w-full">
-              <SeoPilotPage
-                onBack={() => navigateToScreen(AppScreen.ENTRY, '/')}
-                onStartPilotChallenge={handleStartPilotChallenge}
-              />
+          {currentScreen === AppScreen.SEO_PILOT && (() => {
+            const seoPath = typeof window !== 'undefined' ? window.location.pathname : '/topics/plot-structure-and-narrative';
+            const seoPage = getSeoPageByPath(seoPath);
+            const isPilot = !seoPage || seoPage.path === '/topics/plot-structure-and-narrative';
+            return (
+            <motion.div key={`seo_${seoPage?.path || 'pilot'}`} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="w-full">
+              {isPilot ? (
+                <SeoPilotPage
+                  onBack={() => navigateToScreen(AppScreen.ENTRY, '/')}
+                  onStartPilotChallenge={handleStartPilotChallenge}
+                />
+              ) : (
+                // Own static prerender content (escaped at generation time in
+                // lib/seoPages.js); rendering it keeps hydrated DOM identical
+                // to the prerendered HTML Google indexes.
+                <div dangerouslySetInnerHTML={{ __html: seoPage.bodyHtml }} />
+              )}
             </motion.div>
-          )}
+            );
+          })()}
 
           {/* LEGAL & REWARDS RULES PAGES */}
           {(currentScreen === AppScreen.LEGAL_ABOUT ||

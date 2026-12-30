@@ -15,8 +15,9 @@
     <script>
       (function() {
         try {
-          var known = ['/', '/topics', '/about', '/privacy', '/terms', '/rewards']; var isTopic = norm.indexOf('/topics/') === 0;
+          var known = ['/', '/topics', '/about', '/privacy', '/terms', '/rewards'];
           var norm = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+          var isTopic = norm.indexOf('/topics/') === 0;
           var params = new URLSearchParams(window.location.search || '');
           var nonIndexableKeys = ['topic', 'level', 'timer', 'subject', 'result', 'score'];
           var hasShareParam = nonIndexableKeys.some(function(k) { return params.has(k); });
