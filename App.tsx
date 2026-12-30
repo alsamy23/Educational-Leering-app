@@ -18,11 +18,12 @@ import { Button } from './components/Button';
 import { PlayableSampleQuestionCard, getSpeedAccuracyFeedback } from './components/PlayableSampleQuestionCard';
 import { SeoPilotPage, LegalPage, NotFoundPage } from './components/PhaseOnePages';
 import { ClassroomChallengePage } from './components/ClassroomChallenge';
+import { ReportQuestionButton, RoundRating, AdminFeedbackPage } from './components/FeedbackWidgets';
 import { getSeoPageByPath, hasNonIndexableQuery, NOT_FOUND_META, SITE_ORIGIN } from './lib/seoPages.js';
 import { db, auth, loginWithGoogle, loginAnonymously, logout, handleFirestoreError, OperationType } from './firebase';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
-import { generateQuizQuestions, speakTextLocal, generateOfflineQuizQuestions, QuizGenerationError } from './services/geminiService';
+import { generateQuizQuestions, speakTextLocal, generateOfflineQuizQuestions, QuizGenerationError, lastGenerationMeta } from './services/geminiService';
 import * as pdfjsLib from 'pdfjs-dist';
 import { get as get_idb, set as set_idb } from 'idb-keyval';
 
@@ -1372,6 +1373,8 @@ export default function App() {
         return AppScreen.LEGAL_TERMS;
       case '/rewards':
         return AppScreen.LEGAL_REWARDS;
+      case '/admin/feedback':
+        return AppScreen.FEEDBACK_ADMIN;
       default:
         if (normalized === '/classroom' || normalized.startsWith('/classroom/')) return AppScreen.CLASSROOM_LINK;
         // /topics and every board topic page are real indexable SEO pages,
@@ -3639,6 +3642,8 @@ export default function App() {
         return AppScreen.LEGAL_TERMS;
       case '/rewards':
         return AppScreen.LEGAL_REWARDS;
+      case '/admin/feedback':
+        return AppScreen.FEEDBACK_ADMIN;
       default:
         if (normalized === '/classroom' || normalized.startsWith('/classroom/')) return AppScreen.CLASSROOM_LINK;
         return getSeoPageByPath(normalized) ? AppScreen.SEO_PILOT : AppScreen.NOT_FOUND;
@@ -5362,6 +5367,18 @@ export default function App() {
                             </div>
                           )}
 
+                          <ReportQuestionButton
+                            question={currentQuestions[currentQuestionIndex]}
+                            ctx={{
+                              board: activeQuiz?.profile.board || user.board,
+                              gradeLevel: activeQuiz?.profile.gradeLevel || user.gradeLevel,
+                              subject: activeQuiz?.profile.subject || user.subject,
+                              topic: activeQuiz?.profile.topic || user.topic,
+                              level: activeQuiz?.profile.level || user.level,
+                              source: lastGenerationMeta.provider === 'unknown' ? 'offline' : 'ai',
+                              provider: lastGenerationMeta.provider
+                            }}
+                          />
                           <Button onClick={handleNextQuizQuestion} className="h-14 rounded-2xl text-[10px] font-headline font-extrabold uppercase tracking-widest shadow-2xl shadow-primary/30 neon-glow-primary flex items-center justify-center gap-2">
                             <span>{currentQuestionIndex < currentQuestions.length - 1 ? "Next Challenge" : "Complete Diagnostic"}</span>
                             <ArrowRight className="w-3.5 h-3.5" />
@@ -5559,6 +5576,18 @@ export default function App() {
                     </div>
                   </div>
                 )}
+
+                <RoundRating ctx={{
+                  board: activeQuiz.profile.board,
+                  gradeLevel: activeQuiz.profile.gradeLevel,
+                  subject: activeQuiz.profile.subject,
+                  topic: activeQuiz.profile.topic,
+                  level: completedLevel,
+                  score: activeQuiz.score,
+                  total: totalQ,
+                  source: lastGenerationMeta.provider === 'unknown' ? 'offline' : 'ai',
+                  provider: lastGenerationMeta.provider
+                }} />
 
                 {/* Challenge a Friend Share Loop */}
                 <div className="p-4 bg-[#faf6eb] text-[#1e293b] border border-[#e4dcc4] rounded-2xl space-y-3 text-left">
@@ -5805,6 +5834,10 @@ export default function App() {
           )}
 
           {/* 404 NOT FOUND PAGE */}
+          {currentScreen === AppScreen.FEEDBACK_ADMIN && (
+            <AdminFeedbackPage onBack={() => navigateToScreen(AppScreen.ENTRY, '/')} />
+          )}
+
           {currentScreen === AppScreen.NOT_FOUND && (
             <motion.div key="not_found" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="w-full">
               <NotFoundPage

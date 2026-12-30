@@ -9,6 +9,22 @@ export class QuizGenerationError extends Error {
   }
 }
 
+export interface GenerationMeta { provider: string; model: string; latencyMs: number }
+export let lastGenerationMeta: GenerationMeta = { provider: 'unknown', model: '', latencyMs: 0 };
+
+const getDeviceId = (): string => {
+  try {
+    let id = localStorage.getItem('scholarearn_device_id');
+    if (!id) {
+      id = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+      localStorage.setItem('scholarearn_device_id', id);
+    }
+    return id;
+  } catch {
+    return 'unknown-device';
+  }
+};
+
 let currentAudioSource: AudioBufferSourceNode | null = null;
 let audioContext: AudioContext | null = null;
 
@@ -551,7 +567,7 @@ export const generateQuizQuestions = async (
   const runStream = async (): Promise<QuizQuestion[]> => {
     const response = await fetch('/api/generate-questions', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Device-Id': getDeviceId() },
       signal: controller.signal,
       body: JSON.stringify({
         profile,
@@ -568,6 +584,13 @@ export const generateQuizQuestions = async (
     });
 
     if (!response.ok || !response.body) {
+      if (!response.ok && (response.status === 429 || response.status === 413 || response.status === 403)) {
+        const data: any = await response.json().catch(() => null);
+        throw new QuizGenerationError(
+          data?.error || 'Too many rounds too fast. Please wait a little and try again, or use the Offline Practice Set.',
+          data?.code || (response.status === 429 ? 'RATE_LIMITED' : 'GENERATION_FAILED')
+        );
+      }
       const msg = !response.ok
         ? response.status === 404
           ? 'The Live AI server endpoint (/api/generate-questions) was not found (HTTP 404). Make sure the app is running with its full-stack Node server, or use the Offline Practice Set below.'
@@ -609,6 +632,12 @@ export const generateQuizQuestions = async (
               onQuestionGenerated(q, delivered.length - 1);
             }
           }
+        } else if (evt.type === 'done') {
+          lastGenerationMeta = {
+            provider: String(evt.provider || 'unknown'),
+            model: String(evt.model || ''),
+            latencyMs: Number(evt.latencyMs) || 0
+          };
         } else if (evt.type === 'error') {
           streamError = new QuizGenerationError(
             evt.message || 'AI failed to generate questions.',

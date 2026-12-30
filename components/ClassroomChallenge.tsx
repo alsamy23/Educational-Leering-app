@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import type { User as FirebaseUser } from 'firebase/auth';
 import { Button } from './Button';
+import { ReportQuestionButton } from './FeedbackWidgets';
 import { DifficultyLevel, QuestionType, StudyFocus, type QuizQuestion, type UserProfile } from '../types';
 import { generateQuizQuestions, generateOfflineQuizQuestions } from '../services/geminiService';
 import {
@@ -480,6 +481,9 @@ export const ClassroomChallengePage: React.FC<Props> = ({
                     {q.text}
                   </p>
                   <p className="text-slate-600 pl-6">Correct answer: <strong>{q.options[q.correctIndex]}</strong>{q.explanation ? ` — ${q.explanation}` : ''}</p>
+                  <div className="pl-6 pt-1">
+                    <ReportQuestionButton light question={q} ctx={{ board: challenge.board, gradeLevel: challenge.gradeLevel, subject: challenge.subject, topic: challenge.topic, source: 'classroom', provider: challenge.questionSource }} />
+                  </div>
                 </div>
               ))}
             </div>

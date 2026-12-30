@@ -190,6 +190,10 @@ export const LegalPage: React.FC<LegalPageProps> = ({ screen, onBack }) => {
           body: 'When a teacher creates a classroom challenge link, students play as guests and enter only their name and class. The student name, class, score, time taken, and weak topics are stored in Cloud Firestore and are visible only to the teacher who created the challenge - there is no public ranking of children. Challenge links expire (1-30 days, chosen by the teacher), and the teacher can close or delete a challenge and its results at any time.'
         },
         {
+          heading: 'Question Feedback and Ratings',
+          body: 'If you report a question or rate a round, we store only the question, your reason or star rating, and the board/class/subject/topic context, with a pseudonymous guest ID to prevent misuse. No name or email is stored with feedback. Only the founder can view feedback, and it is used to fix wrong questions and improve quality.'
+        },
+        {
           heading: 'Retention, Deletion and Export',
           body: 'Guest data stays in your browser until you clear browser storage. Signed-in progress is kept while your account is active so your levels are not lost. To export or delete your saved data, email alsamy36@gmail.com from your sign-in email address and we will act on the request. Last updated: 30 December 2026.'
         }

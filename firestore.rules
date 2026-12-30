@@ -126,6 +126,67 @@ service cloud.firestore {
         data.expiresAt < request.time + duration.value(31, 'd');
     }
 
+    // ===============================================================
+    // Question feedback: report-wrong-question + post-round rating.
+    // Minimum data only (question, reason/rating, syllabus context,
+    // pseudonymous uid for abuse control). No name/email/free text.
+    // Anyone signed in (incl. anonymous guest) may create; only the
+    // verified founder may read/list/delete.
+    // ===============================================================
+    function isFounder() {
+      return isAuthenticated() &&
+        request.auth.token.email == "alsamy36@gmail.com" &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isValidFeedback(data) {
+      return data.reporterUid == request.auth.uid &&
+        data.createdAt == request.time &&
+        data.board is string && data.board.size() <= 40 &&
+        data.gradeLevel is string && data.gradeLevel.size() <= 10 &&
+        data.subject is string && data.subject.size() <= 60 &&
+        data.topic is string && data.topic.size() <= 120 &&
+        data.level is number && data.level >= 1 && data.level <= 20 &&
+        data.source in ['ai', 'offline', 'classroom'] &&
+        data.provider is string && data.provider.size() <= 30;
+    }
+
+    match /questionFeedback/{feedbackId} {
+      allow create: if isAuthenticated() && isValidFeedback(request.resource.data) && (
+        (request.resource.data.kind == 'report' &&
+          request.resource.data.keys().hasOnly(['kind', 'reason', 'reporterUid',
+            'questionText', 'options', 'correctIndex', 'topicTag', 'board',
+            'gradeLevel', 'subject', 'topic', 'level', 'source', 'provider',
+            'createdAt']) &&
+          request.resource.data.reason in ['wrong_answer', 'unclear',
+            'out_of_syllabus', 'typo', 'other'] &&
+          request.resource.data.questionText is string &&
+          request.resource.data.questionText.size() >= 1 &&
+          request.resource.data.questionText.size() <= 1000 &&
+          request.resource.data.options is list &&
+          request.resource.data.options.size() <= 4 &&
+          request.resource.data.correctIndex is number &&
+          request.resource.data.correctIndex >= 0 &&
+          request.resource.data.correctIndex <= 3 &&
+          request.resource.data.topicTag is string &&
+          request.resource.data.topicTag.size() <= 80)
+        ||
+        (request.resource.data.kind == 'rating' &&
+          request.resource.data.keys().hasOnly(['kind', 'rating', 'reporterUid',
+            'board', 'gradeLevel', 'subject', 'topic', 'level', 'score',
+            'total', 'source', 'provider', 'createdAt']) &&
+          request.resource.data.rating is number &&
+          request.resource.data.rating >= 1 &&
+          request.resource.data.rating <= 5 &&
+          request.resource.data.score is number &&
+          request.resource.data.score >= 0 && request.resource.data.score <= 20 &&
+          request.resource.data.total is number &&
+          request.resource.data.total >= 0 && request.resource.data.total <= 20)
+      );
+      allow get, list, delete: if isFounder();
+      allow update: if false;
+    }
+
     match /classroomChallenges/{challengeId} {
       allow get: if resource.data.status == 'open' && resource.data.expiresAt > request.time
                  || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);

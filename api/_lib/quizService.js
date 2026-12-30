@@ -1,5 +1,65 @@
 import { GoogleGenAI, Modality, Type, ThinkingLevel } from '@google/genai';
 import Groq from 'groq-sdk';
+import { createHash } from 'node:crypto';
+
+// --- Abuse protection for the public generate endpoint ---
+// In-memory per serverless instance (best-effort; resets on cold start).
+// Limits are generous for a school sharing one IP: the per-device cap is
+// the real guard, the per-IP cap only stops bulk quota burning.
+// Classroom links are unaffected: students never call this endpoint,
+// only the teacher generates once for the whole class.
+export const MAX_SOURCE_CHARS = 20000;
+const RATE_LIMITS = {
+  device: [
+    { windowMs: 60_000, max: 4 },
+    { windowMs: 3_600_000, max: 30 },
+    { windowMs: 86_400_000, max: 100 }
+  ],
+  ip: [
+    { windowMs: 60_000, max: 30 },
+    { windowMs: 3_600_000, max: 300 },
+    { windowMs: 86_400_000, max: 1000 }
+  ]
+};
+const rateBuckets = new Map();
+
+const hashId = (value) => createHash('sha256').update(String(value)).digest('hex').slice(0, 24);
+
+export function checkRateLimit(key, limits, now = Date.now()) {
+  const hits = (rateBuckets.get(key) || []).filter((t) => now - t < 86_400_000);
+  for (const { windowMs, max } of limits) {
+    const inWindow = hits.filter((t) => now - t < windowMs);
+    if (inWindow.length >= max) {
+      const retryAfterSec = Math.max(1, Math.ceil((inWindow[0] + windowMs - now) / 1000));
+      rateBuckets.set(key, hits);
+      return { allowed: false, retryAfterSec };
+    }
+  }
+  hits.push(now);
+  rateBuckets.set(key, hits);
+  if (rateBuckets.size > 5000) {
+    for (const [k, v] of rateBuckets) {
+      if (!v.length || now - v[v.length - 1] > 86_400_000) rateBuckets.delete(k);
+    }
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+const clientIp = (req) => {
+  const fwd = req.headers?.['x-forwarded-for'];
+  const first = Array.isArray(fwd) ? fwd[0] : String(fwd || '').split(',')[0];
+  return (first || req.socket?.remoteAddress || 'unknown').trim();
+};
+
+// Privacy-safe telemetry: provider/model/outcome/latency only.
+// No IP, no topic, no source material, no student data.
+const logTelemetry = (fields) => {
+  try {
+    console.log(JSON.stringify({ event: 'generate_telemetry', ...fields }));
+  } catch {
+    // never let logging break generation
+  }
+};
 
 const invalidGeminiKeys = new Set();
 const invalidFallbackKeys = new Set();
@@ -568,7 +628,7 @@ export function buildQuizPrompt(params) {
   const timerLabel = safeTimer === 0 ? 'Untimed' : `${safeTimer} seconds per question`;
 
   const currentLevel = Math.max(1, Number(profile.level) || 1);
-  const clippedSource = sourceMaterial ? String(sourceMaterial).trim().slice(0, 60000) : '';
+  const clippedSource = sourceMaterial ? String(sourceMaterial).trim().slice(0, MAX_SOURCE_CHARS) : '';
   const hasSourceMaterial = clippedSource.length > 0;
   const activeSourceLabel = sourceTitles.length > 0 ? sourceTitles.join(' + ') : topic;
   const curriculumGuidance = getCurriculumAlignmentGuidance(eduLevel, board, boardState, classDisplay);
@@ -733,6 +793,58 @@ export async function handleGenerateQuestions(req, res) {
     return;
   }
 
+  // Guards run before the SSE stream opens so rejections are plain JSON
+  // with an honest message the client can show.
+  const guardStart = Date.now();
+  const body = await readJsonBody(req);
+
+  const origin = req.headers?.origin;
+  const host = req.headers?.host;
+  if (origin && host) {
+    try {
+      if (new URL(origin).host !== host) {
+        logTelemetry({ outcome: 'rejected_cross_site', latencyMs: Date.now() - guardStart });
+        sendJson(res, 403, {
+          code: 'CROSS_SITE',
+          error: 'Question generation is only available from the ScholarEarn website.'
+        });
+        return;
+      }
+    } catch {
+      sendJson(res, 403, { code: 'CROSS_SITE', error: 'Invalid request origin.' });
+      return;
+    }
+  }
+
+  const rawSource = body.sourceMaterial ? String(body.sourceMaterial) : '';
+  if (rawSource.length > MAX_SOURCE_CHARS) {
+    logTelemetry({ outcome: 'rejected_source_too_large', sourceChars: rawSource.length, latencyMs: Date.now() - guardStart });
+    sendJson(res, 413, {
+      code: 'SOURCE_TOO_LARGE',
+      error: `Study material is too long (${rawSource.length.toLocaleString('en-IN')} characters). Please use up to ${MAX_SOURCE_CHARS.toLocaleString('en-IN')} characters — about 6-8 pages — per round.`
+    });
+    return;
+  }
+
+  const deviceId = String(req.headers?.['x-device-id'] || '').slice(0, 80);
+  const ipCheck = checkRateLimit(`ip:${hashId(clientIp(req))}`, RATE_LIMITS.ip);
+  const deviceCheck = deviceId
+    ? checkRateLimit(`dev:${hashId(deviceId)}`, RATE_LIMITS.device)
+    : { allowed: true, retryAfterSec: 0 };
+  if (!ipCheck.allowed || !deviceCheck.allowed) {
+    const retryAfterSec = Math.max(ipCheck.retryAfterSec, deviceCheck.retryAfterSec);
+    logTelemetry({ outcome: 'rate_limited', retryAfterSec, latencyMs: Date.now() - guardStart });
+    res.setHeader('Retry-After', String(retryAfterSec));
+    sendJson(res, 429, {
+      code: 'RATE_LIMITED',
+      retryAfterSec,
+      error: retryAfterSec > 120
+        ? 'You have generated many rounds. Please wait a little before the next round, or use the Offline Practice Set. Classroom challenge links still work.'
+        : `Too many rounds too fast. Please wait about ${retryAfterSec} seconds and try again, or use the Offline Practice Set.`
+    });
+    return;
+  }
+
   res.statusCode = 200;
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -756,16 +868,17 @@ export async function handleGenerateQuestions(req, res) {
   };
 
   try {
-    const body = await readJsonBody(req);
-    const profile = body.profile || {};
+    const profile = body.profile && typeof body.profile === 'object' ? body.profile : {};
     const isMockMode = Boolean(body.isMockMode);
-    const groupName = body.groupName ? String(body.groupName) : undefined;
-    const topic = String(body.topicOverride || profile.topic || 'General Science').trim();
-    const difficulty = body.difficulty ? String(body.difficulty) : undefined;
-    const seed = String(body.seedOverride || Math.random().toString(36).substring(7) + Date.now());
-    const sourceMaterial = body.sourceMaterial ? String(body.sourceMaterial) : undefined;
-    const sourceTitles = Array.isArray(body.sourceTitles) ? body.sourceTitles.map((t) => String(t).trim()).filter(Boolean) : [];
-    const previousQuestions = Array.isArray(body.previousQuestions) ? body.previousQuestions : [];
+    const groupName = body.groupName ? String(body.groupName).slice(0, 60) : undefined;
+    const topic = String(body.topicOverride || profile.topic || 'General Science').trim().slice(0, 200);
+    const difficulty = body.difficulty ? String(body.difficulty).slice(0, 30) : undefined;
+    const seed = String(body.seedOverride || Math.random().toString(36).substring(7) + Date.now()).slice(0, 80);
+    const sourceMaterial = rawSource || undefined;
+    const sourceTitles = Array.isArray(body.sourceTitles) ? body.sourceTitles.slice(0, 10).map((t) => String(t).trim().slice(0, 120)).filter(Boolean) : [];
+    const previousQuestions = Array.isArray(body.previousQuestions)
+      ? body.previousQuestions.slice(-20).map((q) => String(q).slice(0, 300))
+      : [];
     const rawTimer = body.questionTimer ?? body.timerSeconds ?? profile.questionTimer;
     const parsedTimer = rawTimer !== undefined && rawTimer !== null && rawTimer !== '' ? Number(rawTimer) : 45;
     const questionTimer = Number.isFinite(parsedTimer) && parsedTimer >= 0 ? Math.round(parsedTimer) : 45;
@@ -784,6 +897,8 @@ export async function handleGenerateQuestions(req, res) {
     });
 
     const deliveredQuestions = [];
+    let providerUsed = 'none';
+    let modelUsed = '';
     const seenNormalizedTexts = new Set(
       previousQuestions.map((q) => String(q || '').trim().toLowerCase()).filter(Boolean)
     );
@@ -931,6 +1046,7 @@ export async function handleGenerateQuestions(req, res) {
             }
 
             if (deliveredQuestions.length > 0) {
+              providerUsed = 'gemini'; modelUsed = modelName;
               console.log(`[Gemini] ${modelName} (key ${kIdx}) delivered ${deliveredQuestions.length} questions in ${Date.now() - tStart}ms`);
               break;
             }
@@ -1128,6 +1244,7 @@ export async function handleGenerateQuestions(req, res) {
               });
               const content = groqResponse.choices[0]?.message?.content || '';
               if (content && tryEmitPayload(content) > 0) {
+                providerUsed = 'groq'; modelUsed = groqModel;
                 console.log(`[Fallback:groq] ${groqModel} delivered ${deliveredQuestions.length} questions`);
                 break;
               }
@@ -1208,6 +1325,7 @@ export async function handleGenerateQuestions(req, res) {
               const data = await resp.json();
               const content = data.choices?.[0]?.message?.content || '';
               if (content && tryEmitPayload(content) > 0) {
+                providerUsed = 'grok'; modelUsed = grokModel;
                 console.log(`[Fallback:grok] ${grokModel} delivered ${deliveredQuestions.length} questions`);
                 break;
               }
@@ -1241,6 +1359,7 @@ export async function handleGenerateQuestions(req, res) {
           }
         });
         if (resp.text) {
+          providerUsed = 'gemini'; modelUsed = 'gemini-3.1-flash-lite-recovery';
           const parsed = JSON.parse(repairJson(resp.text));
           const formattedBatch = validateAndFormatQuestions(parsed, topic);
           for (const q of formattedBatch) {
@@ -1280,9 +1399,11 @@ export async function handleGenerateQuestions(req, res) {
         ? 'The AI service is temporarily experiencing high demand (503/429). Please tap Retry Live AI in a few seconds, or use the Offline Practice Set.'
         : `Could not generate questions right now (${errMsg || 'Upstream error'}). Please tap Retry or use the Offline Practice Set.`;
 
+      logTelemetry({ outcome: 'failed', code, provider: providerUsed, model: modelUsed, count: 0, sourceChars: rawSource.length, latencyMs: Date.now() - guardStart });
       sendEvent({ type: 'error', code, message: userMessage });
     } else {
-      sendEvent({ type: 'done', count: deliveredQuestions.length });
+      logTelemetry({ outcome: 'success', provider: providerUsed, model: modelUsed, count: deliveredQuestions.length, sourceChars: rawSource.length, latencyMs: Date.now() - guardStart });
+      sendEvent({ type: 'done', count: deliveredQuestions.length, provider: providerUsed, model: modelUsed, latencyMs: Date.now() - guardStart });
     }
   } catch (err) {
     console.error('Server generation error:', err);
