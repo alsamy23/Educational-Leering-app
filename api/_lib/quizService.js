@@ -1030,6 +1030,15 @@ export async function handleGenerateQuestions(req, res) {
                 const formatted = formatSingleQuestion(rawObj, deliveredQuestions.length, topic);
                 if (formatted) emitQuestion(formatted);
               }
+              // Stream deadline: stop once 5 are delivered, and never let
+              // a slow stream hang the teacher past ~40s total. Partial
+              // on-topic sets are returned; the client retries/falls back
+              // to a matched bank only.
+              if (deliveredQuestions.length >= 5) break;
+              if (Date.now() - requestStart > 40000) {
+                abortController.abort(new Error('Generation stream deadline'));
+                break;
+              }
             }
 
             if (deliveredQuestions.length < 5 && accumulatedText.trim().length > 0) {
