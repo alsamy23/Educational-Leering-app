@@ -4148,7 +4148,7 @@ export default function App() {
                   TIMED TOPIC CHALLENGES
                 </p>
                 <h1 className="text-[1.65rem] leading-[1.12] sm:text-3xl md:text-5xl font-headline font-extrabold text-on-surface tracking-tight tv-text-shadow">
-                  Know the answer? Answer it faster.
+                  Know it? Answer it faster in the exam.
                 </h1>
                 <p className="text-[13px] md:text-base font-body text-slate-200 leading-snug md:leading-relaxed max-w-xl mx-auto">
                   For Classes 6-12: pick your board, class and topic. Beat the timer, clear Levels 1-5, and earn badges - not cash. Train accuracy and speed together, so known answers do not cost you exam time.
@@ -4843,7 +4843,7 @@ export default function App() {
                   <a href="/rewards" onClick={(e) => { e.preventDefault(); navigateToScreen(AppScreen.LEGAL_REWARDS, '/rewards'); }} className="hover:text-sky-300 transition-colors cursor-pointer">Rewards Rules</a>
                 </nav>
                 <p className="text-[11px] text-slate-400">
-                  © 2026 ScholarEarn. Know the answer? Answer it faster. <a href="mailto:alsamy36@gmail.com" className="text-sky-300 hover:underline">alsamy36@gmail.com</a>
+                  © 2026 ScholarEarn. Know it? Answer it faster in the exam. <a href="mailto:alsamy36@gmail.com" className="text-sky-300 hover:underline">alsamy36@gmail.com</a>
                 </p>
               </footer>
             </motion.div>

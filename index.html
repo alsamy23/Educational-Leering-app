@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ScholarEarn | Know the Answer? Answer It Faster</title>
+    <title>ScholarEarn | Know It? Answer It Faster in the Exam</title>
     <meta name="google-site-verification" content="NorvwvmXuRRkOPsA2O5Ldv5jTPTX07PcIia-6V9qb0I" />
     <meta name="description" content="Timed topic challenges for Classes 6-12 students. Pick your board, class and topic, beat the timer, clear Levels 1-5, see weak areas, and earn badges - not cash. Play as guest." />
     <meta name="keywords" content="ScholarEarn, timed topic challenges, exam speed practice, quiz levels, plot structure and narrative, study diagnostics" />
@@ -15,16 +15,16 @@
     <script>
       (function() {
         try {
-          var known = ['/', '/topics/plot-structure-and-narrative', '/about', '/privacy', '/terms', '/rewards'];
+          var known = ['/', '/topics', '/about', '/privacy', '/terms', '/rewards']; var isTopic = norm.indexOf('/topics/') === 0;
           var norm = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
           var params = new URLSearchParams(window.location.search || '');
           var nonIndexableKeys = ['topic', 'level', 'timer', 'subject', 'result', 'score'];
           var hasShareParam = nonIndexableKeys.some(function(k) { return params.has(k); });
-          if (known.indexOf(norm) === -1 || hasShareParam) {
+          if ((known.indexOf(norm) === -1 && !isTopic) || hasShareParam) {
             var meta = document.querySelector('meta[name="robots"]');
             if (meta) meta.setAttribute('content', 'noindex, follow');
           }
-          if (known.indexOf(norm) === -1) {
+          if (known.indexOf(norm) === -1 && !isTopic) {
             var canonical = document.querySelector('link[rel="canonical"]');
             if (canonical && canonical.parentNode) canonical.parentNode.removeChild(canonical);
           }
@@ -36,13 +36,13 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="ScholarEarn" />
     <meta property="og:url" content="https://scholarearn.com/" />
-    <meta property="og:title" content="ScholarEarn | Know the Answer? Answer It Faster" />
+    <meta property="og:title" content="ScholarEarn | Know It? Answer It Faster in the Exam" />
     <meta property="og:description" content="Timed topic challenges for Classes 6-12 students. Pick your board, class and topic, beat the timer, clear Levels 1-5, see weak areas, and earn badges - not cash. Play as guest." />
 
     <!-- Twitter / X -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:url" content="https://scholarearn.com/" />
-    <meta name="twitter:title" content="ScholarEarn | Know the Answer? Answer It Faster" />
+    <meta name="twitter:title" content="ScholarEarn | Know It? Answer It Faster in the Exam" />
     <meta name="twitter:description" content="Timed topic challenges for Classes 6-12 students. Pick your board, class and topic, beat the timer, clear Levels 1-5, see weak areas, and earn badges - not cash. Play as guest." />
 
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎓</text></svg>" />
@@ -101,7 +101,7 @@
   <main class="flex-1 max-w-3xl mx-auto w-full px-4 py-8 space-y-6">
     <section class="text-center space-y-4">
       <p class="text-xs font-extrabold uppercase tracking-widest text-amber-300">TIMED TOPIC CHALLENGES</p>
-      <h1 class="text-3xl md:text-5xl font-extrabold text-white tracking-tight">Know the answer? Answer it faster.</h1>
+      <h1 class="text-3xl md:text-5xl font-extrabold text-white tracking-tight">Know it? Answer it faster in the exam.</h1>
       <p class="text-sm md:text-base text-slate-200 max-w-xl mx-auto leading-relaxed">
         Pick your exam topic. Beat the timer, clear levels, and earn badges. Train accuracy and speed together, so known answers do not cost you exam time.
       </p>
