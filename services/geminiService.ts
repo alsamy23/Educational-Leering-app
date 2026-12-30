@@ -1,4 +1,7 @@
 import { QuizQuestion, UserProfile, QuestionType, DifficultyLevel } from '../types';
+import { getPeBank, isPeSubject, validateTopicLock } from '../lib/topicLock';
+
+export { validateTopicLock };
 
 export class QuizGenerationError extends Error {
   code: string;
@@ -90,6 +93,19 @@ export const generateOfflineQuizQuestions = (
       q.commonMistakeNote ||
       'Other options swap signs, skip unit conversions, or confuse related textbook rules—verify against the core definition.'
   });
+
+  // Topic-lock: PE topics use only the matched PE bank. A PE topic under a
+  // non-PE subject (or a PE subject with no matched bank) returns [] so the
+  // caller blocks publishing instead of substituting unrelated questions.
+  const peBank = getPeBank(topic);
+  if (peBank) {
+    if (!isPeSubject(profile.subject || '')) return [];
+    return peBank.questions.map((q, i) => enrichQuestion(shuffleQuestionOptions({
+      ...q, id: i + 1, type: QuestionType.MCQ,
+      chapterTag: `Class ${profile.gradeLevel || '12'} Physical Education · ${peBank.title}`,
+    } as QuizQuestion)));
+  }
+  if (isPeSubject(profile.subject || '')) return [];
 
   if (isTamil) {
     return [
@@ -491,8 +507,10 @@ export const generateOfflineQuizQuestions = (
     return plotStructureBank.map(q => enrichQuestion(shuffleQuestionOptions(q)));
   }
 
-  // Last-resort minimal offline bank when no AI key and no built-in match exist
-  return lightBankLv1.map(q => enrichQuestion(shuffleQuestionOptions(q)));
+  // Topic-lock: no matched offline bank for this class/subject/topic.
+  // Return [] — never substitute an unrelated bank (this previously
+  // returned Light questions for a Class 12 PE topic).
+  return [];
 };
 
 export const PILOT_SAMPLE_QUESTION: QuizQuestion = {
@@ -513,7 +531,10 @@ export const PILOT_SAMPLE_QUESTION: QuizQuestion = {
   commonMistakeNote: 'Falling action, denouement, and epilogue all occur after the climax to close the story, not at the beginning to start the conflict.'
 };
 
-const GENERATION_TIMEOUT_MS = 25000;
+// AI generation regularly needs >25s for a full 5-question set; the old
+// 25s cap timed out mid-generation and dropped teachers into the offline
+// fallback. Streaming still shows questions as they arrive.
+const GENERATION_TIMEOUT_MS = 60000;
 
 export const generateQuizQuestions = async (
   profile: UserProfile,
@@ -550,10 +571,10 @@ export const generateQuizQuestions = async (
   const timeoutPromise = new Promise<never>((_, reject) => {
     timeoutId = setTimeout(() => {
       timedOut = true;
-      controller.abort(new Error('Generation timed out after 25 seconds'));
+      controller.abort(new Error('Generation timed out after 60 seconds'));
       reject(
         new QuizGenerationError(
-          'Live question generation timed out after 25 seconds. Please tap Retry to try again, or use the Offline Practice Set.',
+          'Live AI took too long to generate questions for this topic. Please tap Retry — no unrelated questions will be substituted.',
           'TIMEOUT'
         )
       );
@@ -684,6 +705,23 @@ export const generateQuizQuestions = async (
       throw new QuizGenerationError('No questions were returned by the AI service.', 'EMPTY_RESPONSE');
     }
 
+    // Topic-lock: drop AI questions that do not match the requested
+    // subject/topic. If too few remain, fail honestly so the caller can
+    // retry or use a matched offline bank — never publish off-topic.
+    const lockTopic = topicOverride || profile.topic || '';
+    if (lockTopic && !sourceMaterial) {
+      const lock = validateTopicLock(delivered, {
+        subject: profile.subject || '', topic: lockTopic, gradeLevel: profile.gradeLevel || '',
+      });
+      if (lock.relevantCount < Math.min(3, delivered.length)) {
+        throw new QuizGenerationError(
+          `AI questions did not match ${lock.label}. Please generate again — off-topic questions were blocked.`,
+          'TOPIC_MISMATCH'
+        );
+      }
+      return lock.relevant;
+    }
+
     return delivered;
   };
 
@@ -698,7 +736,7 @@ export const generateQuizQuestions = async (
         return delivered;
       }
       throw new QuizGenerationError(
-        'Live question generation timed out after 25 seconds. Please tap Retry to try again, or use the Offline Practice Set.',
+        'Live AI took too long to generate questions for this topic. Please tap Retry — no unrelated questions will be substituted.',
         'TIMEOUT'
       );
     }
@@ -707,7 +745,7 @@ export const generateQuizQuestions = async (
     }
     if (err?.name === 'AbortError') {
       throw new QuizGenerationError(
-        'Live question generation timed out after 25 seconds. Please tap Retry to try again, or use the Offline Practice Set.',
+        'Live AI took too long to generate questions for this topic. Please tap Retry — no unrelated questions will be substituted.',
         'TIMEOUT'
       );
     }

@@ -7,7 +7,8 @@ import type { User as FirebaseUser } from 'firebase/auth';
 import { Button } from './Button';
 import { ReportQuestionButton } from './FeedbackWidgets';
 import { DifficultyLevel, QuestionType, StudyFocus, type QuizQuestion, type UserProfile } from '../types';
-import { generateQuizQuestions, generateOfflineQuizQuestions } from '../services/geminiService';
+import { generateQuizQuestions, generateOfflineQuizQuestions, validateTopicLock } from '../services/geminiService';
+import { getPeBank, isPeSubject } from '../lib/topicLock';
 import {
   createClassroomChallenge, getClassroomChallenge, listMyClassroomChallenges,
   listClassroomResults, setClassroomStatus, deleteClassroomChallenge,
@@ -63,7 +64,7 @@ export const ClassroomChallengePage: React.FC<Props> = ({
   const [topic, setTopic] = useState(profile.topic || '');
   const [timerSec, setTimerSec] = useState(45);
   const [expiryDays, setExpiryDays] = useState(7);
-  const [draft, setDraft] = useState<{ questions: QuizQuestion[]; source: 'ai' | 'offline' } | null>(null);
+  const [draft, setDraft] = useState<{ questions: QuizQuestion[]; source: 'ai' | 'offline'; lockLabel: string } | null>(null);
 
   // Student play state
   const [studentName, setStudentName] = useState('');
@@ -125,21 +126,49 @@ export const ClassroomChallengePage: React.FC<Props> = ({
 
   const generateDraft = async () => {
     if (!topic.trim()) { setError('Enter the topic for this challenge.'); return; }
+    // Subject/topic mismatch guard: a PE unit needs the PE subject.
+    if (getPeBank(topic.trim()) && !isPeSubject(subject)) {
+      setError(`"${topic.trim()}" is a Physical Education topic, but the subject is set to "${subject}". Change the subject to Physical Education, then generate again.`);
+      return;
+    }
     setBusy(true); setError(null); setDraft(null);
     const draftProfile: UserProfile = {
       ...profile, educationLevel: 'School', board, gradeLevel, section,
       subject, topic: topic.trim(), focus: StudyFocus.TOPICS, level: 1,
     };
-    try {
-      const questions = await generateQuizQuestions(draftProfile, false, undefined, topic.trim(), DifficultyLevel.DEFAULT, 0, undefined, undefined, undefined, [], [], undefined, timerSec);
-      setDraft({ questions: questions.slice(0, 5), source: 'ai' });
-    } catch {
-      setDraft({ questions: generateOfflineQuizQuestions(draftProfile, topic.trim()).slice(0, 5), source: 'offline' });
-    } finally { setBusy(false); }
+    const lockInput = { subject, topic: topic.trim(), gradeLevel };
+    let lastError: any = null;
+    // Two AI attempts: generation can be slow or briefly unavailable.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const questions = await generateQuizQuestions(draftProfile, false, undefined, topic.trim(), DifficultyLevel.DEFAULT, 0, undefined, undefined, undefined, [], [], undefined, timerSec);
+        const lock = validateTopicLock(questions, lockInput);
+        if (lock.relevantCount >= 5) {
+          setDraft({ questions: lock.relevant.slice(0, 5), source: 'ai', lockLabel: lock.label });
+          setBusy(false); return;
+        }
+        lastError = new Error(`AI returned only ${lock.relevantCount} on-topic questions for ${lock.label}.`);
+      } catch (err) { lastError = err; }
+    }
+    // Offline fallback ONLY if a bank matches this class/subject/topic.
+    const offline = generateOfflineQuizQuestions(draftProfile, topic.trim());
+    const offlineLock = validateTopicLock(offline, lockInput);
+    if (offline.length >= 5 && offlineLock.ok) {
+      setDraft({ questions: offline.slice(0, 5), source: 'offline', lockLabel: offlineLock.label });
+    } else {
+      // Block publish honestly — never substitute unrelated questions.
+      setError(`Could not generate on-topic questions for Class ${gradeLevel} ${subject} — ${topic.trim()}. ${String(lastError?.message || 'Live AI was unavailable.')} No offline set exists for this exact topic yet, so publishing is blocked. Please tap Generate again in a few seconds.`);
+    }
+    setBusy(false);
   };
 
   const publish = async () => {
     if (!draft) return;
+    const lock = validateTopicLock(draft.questions, { subject, topic: topic.trim(), gradeLevel });
+    if (draft.questions.length < 5 || !lock.ok) {
+      setError(`Publishing blocked: questions do not all match ${lock.label}. Please regenerate.`);
+      return;
+    }
     setBusy(true); setError(null);
     try {
       const created = await createClassroomChallenge({
@@ -279,7 +308,8 @@ export const ClassroomChallengePage: React.FC<Props> = ({
                 <div><label className={labelCls}>Section</label>
                   <input className={inputCls} value={section} maxLength={10} placeholder="A" onChange={e => setSection(e.target.value)} /></div>
                 <div><label className={labelCls}>Subject</label>
-                  <input className={inputCls} value={subject} maxLength={60} onChange={e => setSubject(e.target.value)} /></div>
+                  <input className={inputCls} value={subject} maxLength={60} list="classroom-subjects" onChange={e => { setSubject(e.target.value); setDraft(null); }} />
+                  <datalist id="classroom-subjects">{['Physical Education','Mathematics','Science','Physics','Chemistry','Biology','English','Social Science','Hindi'].map(x => <option key={x} value={x} />)}</datalist></div>
                 <div><label className={labelCls}>Seconds / question</label>
                   <select className={inputCls} value={timerSec} onChange={e => setTimerSec(Number(e.target.value))}>
                     {[30, 45, 60, 90].map(s => <option key={s} value={s}>{s} seconds</option>)}
@@ -301,7 +331,8 @@ export const ClassroomChallengePage: React.FC<Props> = ({
                 <div className="space-y-3">
                   <p className="text-sm font-bold">
                     Preview — check every question before sharing.
-                    {draft.source === 'offline' && <span className="block text-amber-700 font-semibold">Live AI was unavailable, so this is the built-in Offline Practice Set. Generate again for AI questions.</span>}
+                    <span className="block text-emerald-700 font-semibold">Topic-lock checked: {draft.questions.length}/{draft.questions.length} questions match {draft.lockLabel}.</span>
+                    {draft.source === 'offline' && <span className="block text-amber-700 font-semibold">Live AI was unavailable, so this is the built-in offline bank for this exact topic ({draft.lockLabel}) — not a generic set. Generate again for AI questions.</span>}
                   </p>
                   <ol className="space-y-3 list-decimal pl-5 text-sm">
                     {draft.questions.map((q, i) => (

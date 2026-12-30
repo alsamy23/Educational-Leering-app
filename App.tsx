@@ -2122,6 +2122,15 @@ export default function App() {
     };
     const offlineQuestions = generateOfflineQuizQuestions(activeUserProfile, activeTopic, sourceMaterial);
 
+    if (offlineQuestions.length === 0) {
+      // Topic-lock: no offline bank matches this subject/topic. Show an
+      // honest retry message instead of unrelated questions.
+      setIsQuizGenerating(false);
+      setLoadingProgress(0);
+      setQuizError({ message: `No offline practice set exists for ${activeUserProfile.subject || 'this subject'} — ${activeTopic} yet. Please retry Live AI; unrelated questions will not be substituted.`, code: 'NO_MATCHED_OFFLINE_BANK', pendingLevel: targetLevel, isClassroom });
+      return;
+    }
+
     setIsQuizGenerating(false);
     setLoadingProgress(100);
     setQuizError(null);
