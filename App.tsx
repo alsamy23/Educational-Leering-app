@@ -22,7 +22,7 @@ import { CaseStudySpeedPage } from './components/CaseStudySpeed';
 import { DailyBoard20Page } from './components/DailyBoard20';
 import { ReportQuestionButton, RoundRating, AdminFeedbackPage } from './components/FeedbackWidgets';
 import { getSeoPageByPath, hasNonIndexableQuery, NOT_FOUND_META, SITE_ORIGIN } from './lib/seoPages.js';
-import { db, auth, loginWithGoogle, loginAnonymously, logout, handleFirestoreError, OperationType } from './firebase';
+import { db, auth, loginWithGoogle, completeGoogleRedirectSignIn, googleSignInErrorMessage, loginAnonymously, logout, handleFirestoreError, OperationType } from './firebase';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { generateQuizQuestions, speakTextLocal, generateOfflineQuizQuestions, QuizGenerationError, lastGenerationMeta } from './services/geminiService';
@@ -1252,19 +1252,18 @@ export default function App() {
     try {
       await loginWithGoogle();
     } catch (err: any) {
-      console.warn("Google Sign-In caught error:", err);
-      if (err?.code === 'auth/unauthorized-domain') {
-        setAuthError(
-          "Google Sign-In is not enabled for this domain yet. You can play immediately as a Guest here, or authorize this domain in Firebase Authentication settings."
-        );
-      } else {
-        setAuthError(
-          "Browser restrictions blocked the Google Sign-In popup. " +
-          "Open ScholarEarn directly in a browser tab to sign in with Google, or tap Play as Guest to start right away."
-        );
-      }
+      console.warn("Google Sign-In caught error:", err?.code || err);
+      setAuthError(googleSignInErrorMessage(err));
     }
   };
+
+  // Finish redirect sign-in (used when the popup was blocked, e.g. mobile).
+  useEffect(() => {
+    completeGoogleRedirectSignIn().catch((err: any) => {
+      console.warn("Google redirect sign-in error:", err?.code || err);
+      setAuthError(googleSignInErrorMessage(err));
+    });
+  }, []);
 
   const handleAnonymousLogin = async () => {
     setAuthLoading(true);

@@ -5,7 +5,7 @@ import {
   submitQuestionReport, submitRoundRating, listFeedback, deleteFeedback,
   type FeedbackContext, type FeedbackItem, type ReportReason,
 } from '../services/feedback';
-import { auth, loginWithGoogle } from '../firebase';
+import { auth, loginWithGoogle, googleSignInErrorMessage } from '../firebase';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 
 const REASONS: { id: ReportReason; label: string }[] = [
@@ -154,7 +154,7 @@ export function AdminFeedbackPage({ onBack }: { onBack: () => void }) {
           <p className="text-sm text-slate-200">Founder only. Sign in with the founder Google account to see question reports and ratings.</p>
           <button
             type="button"
-            onClick={() => loginWithGoogle().catch(() => setError('Google sign-in failed. Try again.'))}
+            onClick={() => loginWithGoogle().catch((e) => setError(googleSignInErrorMessage(e)))}
             className="px-4 py-2.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer"
           >
             Continue with Google
