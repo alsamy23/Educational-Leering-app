@@ -18,6 +18,7 @@ import { Button } from './components/Button';
 import { PlayableSampleQuestionCard, getSpeedAccuracyFeedback } from './components/PlayableSampleQuestionCard';
 import { SeoPilotPage, LegalPage, NotFoundPage } from './components/PhaseOnePages';
 import { ClassroomChallengePage } from './components/ClassroomChallenge';
+import { CaseStudySpeedPage } from './components/CaseStudySpeed';
 import { ReportQuestionButton, RoundRating, AdminFeedbackPage } from './components/FeedbackWidgets';
 import { getSeoPageByPath, hasNonIndexableQuery, NOT_FOUND_META, SITE_ORIGIN } from './lib/seoPages.js';
 import { db, auth, loginWithGoogle, loginAnonymously, logout, handleFirestoreError, OperationType } from './firebase';
@@ -1375,6 +1376,8 @@ export default function App() {
         return AppScreen.LEGAL_REWARDS;
       case '/admin/feedback':
         return AppScreen.FEEDBACK_ADMIN;
+      case '/case-study':
+        return AppScreen.CASE_STUDY;
       default:
         if (normalized === '/classroom' || normalized.startsWith('/classroom/')) return AppScreen.CLASSROOM_LINK;
         // /topics and every board topic page are real indexable SEO pages,
@@ -3644,6 +3647,8 @@ export default function App() {
         return AppScreen.LEGAL_REWARDS;
       case '/admin/feedback':
         return AppScreen.FEEDBACK_ADMIN;
+      case '/case-study':
+        return AppScreen.CASE_STUDY;
       default:
         if (normalized === '/classroom' || normalized.startsWith('/classroom/')) return AppScreen.CLASSROOM_LINK;
         return getSeoPageByPath(normalized) ? AppScreen.SEO_PILOT : AppScreen.NOT_FOUND;
@@ -3940,7 +3945,8 @@ export default function App() {
       [AppScreen.LEGAL_ABOUT]: '/about',
       [AppScreen.LEGAL_PRIVACY]: '/privacy',
       [AppScreen.LEGAL_TERMS]: '/terms',
-      [AppScreen.LEGAL_REWARDS]: '/rewards'
+      [AppScreen.LEGAL_REWARDS]: '/rewards',
+      [AppScreen.CASE_STUDY]: '/case-study'
     };
     const currentPath = window.location.pathname || '/';
     const mappedPath =
@@ -4206,6 +4212,13 @@ export default function App() {
                   className="mt-2 text-[12px] md:text-sm font-headline font-extrabold text-amber-300 hover:text-amber-200 underline underline-offset-4 cursor-pointer"
                 >
                   Teacher? Create a Classroom Challenge Link for your class
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateToScreen(AppScreen.CASE_STUDY, '/case-study')}
+                  className="mt-1 text-[12px] md:text-sm font-headline font-extrabold text-sky-300 hover:text-sky-200 underline underline-offset-4 cursor-pointer"
+                >
+                  Case-Study Speed Mode: 4 marks, 6-minute timer
                 </button>
                 <p className="text-[11px] md:text-xs font-mono text-slate-300 tracking-wide">
                   Instant score • Weak topics • Next level
@@ -5829,6 +5842,21 @@ export default function App() {
                 onGoogleLogin={() => void handleGoogleLogin()}
                 onBack={() => navigateToScreen(AppScreen.ENTRY, '/')}
                 onOpenChallenge={(id) => navigateToScreen(AppScreen.CLASSROOM_LINK, `/classroom/${id}`)}
+              />
+            </motion.div>
+          )}
+
+          {/* CASE-STUDY SPEED MODE */}
+          {currentScreen === AppScreen.CASE_STUDY && (
+            <motion.div key="case_study" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="w-full">
+              <CaseStudySpeedPage
+                initialTopicSlug={(() => {
+                  try {
+                    return new URLSearchParams(window.location.search).get('topic') || undefined;
+                  } catch { return undefined; }
+                })()}
+                onBack={() => navigateToScreen(AppScreen.ENTRY, '/')}
+                onOpenTopic={(slug) => navigateToScreen(AppScreen.SEO_PILOT, `/topics/${slug}`)}
               />
             </motion.div>
           )}
