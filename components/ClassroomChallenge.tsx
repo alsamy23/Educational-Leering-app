@@ -8,7 +8,7 @@ import { Button } from './Button';
 import { ReportQuestionButton } from './FeedbackWidgets';
 import { DifficultyLevel, QuestionType, StudyFocus, type QuizQuestion, type UserProfile } from '../types';
 import { generateQuizQuestions, generateOfflineQuizQuestions, validateTopicLock } from '../services/geminiService';
-import { getPeBank, isPeSubject } from '../lib/topicLock';
+import { findBankByTopic, normalizeSubject } from '../lib/offlineBanks';
 import {
   createClassroomChallenge, getClassroomChallenge, listMyClassroomChallenges,
   listClassroomResults, setClassroomStatus, deleteClassroomChallenge,
@@ -126,9 +126,14 @@ export const ClassroomChallengePage: React.FC<Props> = ({
 
   const generateDraft = async () => {
     if (!topic.trim()) { setError('Enter the topic for this challenge.'); return; }
-    // Subject/topic mismatch guard: a PE unit needs the PE subject.
-    if (getPeBank(topic.trim()) && !isPeSubject(subject)) {
-      setError(`"${topic.trim()}" is a Physical Education topic, but the subject is set to "${subject}". Change the subject to Physical Education, then generate again.`);
+    // Subject/topic mismatch guard (all subjects): if this topic belongs
+    // to a known bank for another class/subject, say so instead of
+    // generating mismatched questions.
+    const knownBank = findBankByTopic(topic.trim());
+    const scienceSub = knownBank?.subject === 'Science'
+      && ['physics', 'chemistry', 'biology'].includes(normalizeSubject(subject));
+    if (knownBank && !scienceSub && normalizeSubject(knownBank.subject) !== normalizeSubject(subject)) {
+      setError(`"${topic.trim()}" is a ${knownBank.subject} topic, but the subject is set to "${subject}". Change the subject to ${knownBank.subject}, then generate again.`);
       return;
     }
     setBusy(true); setError(null); setDraft(null);
@@ -309,7 +314,7 @@ export const ClassroomChallengePage: React.FC<Props> = ({
                   <input className={inputCls} value={section} maxLength={10} placeholder="A" onChange={e => setSection(e.target.value)} /></div>
                 <div><label className={labelCls}>Subject</label>
                   <input className={inputCls} value={subject} maxLength={60} list="classroom-subjects" onChange={e => { setSubject(e.target.value); setDraft(null); }} />
-                  <datalist id="classroom-subjects">{['Physical Education','Mathematics','Science','Physics','Chemistry','Biology','English','Social Science','Hindi'].map(x => <option key={x} value={x} />)}</datalist></div>
+                  <datalist id="classroom-subjects">{['Physical Education','Mathematics','Science','Physics','Chemistry','Biology','English','Social Science','Hindi','Accountancy','Business Studies','Economics','Computer Science'].map(x => <option key={x} value={x} />)}</datalist></div>
                 <div><label className={labelCls}>Seconds / question</label>
                   <select className={inputCls} value={timerSec} onChange={e => setTimerSec(Number(e.target.value))}>
                     {[30, 45, 60, 90].map(s => <option key={s} value={s}>{s} seconds</option>)}
