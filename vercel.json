@@ -105,7 +105,7 @@
       ]
     },
     {
-      "source": "/(about|privacy|terms|rewards)",
+      "source": "/(about|privacy|terms|rewards|case-study|daily-board-20)",
       "headers": [
         {
           "key": "Cache-Control",

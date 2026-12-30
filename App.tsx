@@ -19,6 +19,7 @@ import { PlayableSampleQuestionCard, getSpeedAccuracyFeedback } from './componen
 import { SeoPilotPage, LegalPage, NotFoundPage } from './components/PhaseOnePages';
 import { ClassroomChallengePage } from './components/ClassroomChallenge';
 import { CaseStudySpeedPage } from './components/CaseStudySpeed';
+import { DailyBoard20Page } from './components/DailyBoard20';
 import { ReportQuestionButton, RoundRating, AdminFeedbackPage } from './components/FeedbackWidgets';
 import { getSeoPageByPath, hasNonIndexableQuery, NOT_FOUND_META, SITE_ORIGIN } from './lib/seoPages.js';
 import { db, auth, loginWithGoogle, loginAnonymously, logout, handleFirestoreError, OperationType } from './firebase';
@@ -1378,6 +1379,8 @@ export default function App() {
         return AppScreen.FEEDBACK_ADMIN;
       case '/case-study':
         return AppScreen.CASE_STUDY;
+      case '/daily-board-20':
+        return AppScreen.DAILY_BOARD_20;
       default:
         if (normalized === '/classroom' || normalized.startsWith('/classroom/')) return AppScreen.CLASSROOM_LINK;
         // /topics and every board topic page are real indexable SEO pages,
@@ -3649,6 +3652,8 @@ export default function App() {
         return AppScreen.FEEDBACK_ADMIN;
       case '/case-study':
         return AppScreen.CASE_STUDY;
+      case '/daily-board-20':
+        return AppScreen.DAILY_BOARD_20;
       default:
         if (normalized === '/classroom' || normalized.startsWith('/classroom/')) return AppScreen.CLASSROOM_LINK;
         return getSeoPageByPath(normalized) ? AppScreen.SEO_PILOT : AppScreen.NOT_FOUND;
@@ -3946,7 +3951,8 @@ export default function App() {
       [AppScreen.LEGAL_PRIVACY]: '/privacy',
       [AppScreen.LEGAL_TERMS]: '/terms',
       [AppScreen.LEGAL_REWARDS]: '/rewards',
-      [AppScreen.CASE_STUDY]: '/case-study'
+      [AppScreen.CASE_STUDY]: '/case-study',
+      [AppScreen.DAILY_BOARD_20]: '/daily-board-20'
     };
     const currentPath = window.location.pathname || '/';
     const mappedPath =
@@ -4219,6 +4225,13 @@ export default function App() {
                   className="mt-1 text-[12px] md:text-sm font-headline font-extrabold text-sky-300 hover:text-sky-200 underline underline-offset-4 cursor-pointer"
                 >
                   Case-Study Speed Mode: 4 marks, 6-minute timer
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateToScreen(AppScreen.DAILY_BOARD_20, '/daily-board-20')}
+                  className="mt-1 text-[12px] md:text-sm font-headline font-extrabold text-amber-300 hover:text-amber-200 underline underline-offset-4 cursor-pointer"
+                >
+                  Daily Board 20: select class + subject, 20 important questions daily
                 </button>
                 <p className="text-[11px] md:text-xs font-mono text-slate-300 tracking-wide">
                   Instant score • Weak topics • Next level
@@ -5855,6 +5868,16 @@ export default function App() {
                     return new URLSearchParams(window.location.search).get('topic') || undefined;
                   } catch { return undefined; }
                 })()}
+                onBack={() => navigateToScreen(AppScreen.ENTRY, '/')}
+                onOpenTopic={(slug) => navigateToScreen(AppScreen.SEO_PILOT, `/topics/${slug}`)}
+              />
+            </motion.div>
+          )}
+
+          {/* DAILY BOARD 20 */}
+          {currentScreen === AppScreen.DAILY_BOARD_20 && (
+            <motion.div key="daily_board_20" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="w-full">
+              <DailyBoard20Page
                 onBack={() => navigateToScreen(AppScreen.ENTRY, '/')}
                 onOpenTopic={(slug) => navigateToScreen(AppScreen.SEO_PILOT, `/topics/${slug}`)}
               />
