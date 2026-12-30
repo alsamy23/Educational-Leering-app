@@ -11,8 +11,8 @@
   ],
   "trailingSlash": false,
   "rewrites": [
-    { "source": "/classroom", "destination": "/index.html" },
-    { "source": "/classroom/:token", "destination": "/index.html" }
+    { "source": "/classroom", "destination": "/" },
+    { "source": "/classroom/:token", "destination": "/" }
   ],
   "functions": {
     "api/**/*.ts": {
