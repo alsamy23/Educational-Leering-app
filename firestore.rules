@@ -87,5 +87,82 @@ service cloud.firestore {
       allow create, update: if isValidUser(request.resource.data);
       allow delete: if isAdmin();
     }
+
+    // ===============================================================
+    // Classroom challenge links
+    // Teacher (Google, non-anonymous) creates a challenge under an
+    // unguessable token ID. Anyone with the link may GET it while open
+    // and unexpired; listing is owner-only. Students submit one result
+    // each (doc ID = their anonymous uid, name + class only); results
+    // are readable/deletable only by the creating teacher. No public
+    // ranking of children.
+    // ===============================================================
+    function isTeacher() {
+      return isAuthenticated() &&
+        request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function isValidChallenge(data) {
+      return data.keys().hasOnly(['ownerUid', 'teacherName', 'board', 'gradeLevel',
+               'section', 'classLabel', 'subject', 'topic', 'timerSec',
+               'questionCount', 'questions', 'questionSource', 'status',
+               'createdAt', 'expiresAt']) &&
+        data.ownerUid == request.auth.uid &&
+        data.teacherName is string && data.teacherName.size() <= 60 &&
+        data.board is string && data.board.size() <= 40 &&
+        data.gradeLevel is string && data.gradeLevel.size() <= 10 &&
+        data.section is string && data.section.size() <= 10 &&
+        data.classLabel is string && data.classLabel.size() >= 1 && data.classLabel.size() <= 20 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+        data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 120 &&
+        data.timerSec is number && data.timerSec >= 10 && data.timerSec <= 180 &&
+        data.questionCount is number && data.questionCount >= 3 && data.questionCount <= 10 &&
+        data.questions is list && data.questions.size() == data.questionCount &&
+        data.questionSource in ['ai', 'offline'] &&
+        data.status == 'open' &&
+        data.createdAt == request.time &&
+        data.expiresAt is timestamp &&
+        data.expiresAt > request.time &&
+        data.expiresAt < request.time + duration.value(31, 'd');
+    }
+
+    match /classroomChallenges/{challengeId} {
+      allow get: if resource.data.status == 'open' && resource.data.expiresAt > request.time
+                 || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+      allow list: if isTeacher() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isTeacher() && isValidChallenge(request.resource.data);
+      // Owner may only close/reopen; questions and ownership are immutable.
+      allow update: if isTeacher() && resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
+        request.resource.data.status in ['open', 'closed'];
+      allow delete: if isTeacher() && resource.data.ownerUid == request.auth.uid;
+
+      match /results/{resultId} {
+        function challenge() {
+          return get(/databases/$(database)/documents/classroomChallenges/$(challengeId)).data;
+        }
+        allow get, list, delete: if isTeacher() && challenge().ownerUid == request.auth.uid;
+        allow create: if isAuthenticated() && resultId == request.auth.uid &&
+          challenge().status == 'open' && challenge().expiresAt > request.time &&
+          request.resource.data.keys().hasOnly(['studentName', 'classLabel', 'score',
+            'total', 'totalTimeSec', 'missedTags', 'submittedAt']) &&
+          request.resource.data.studentName is string &&
+          request.resource.data.studentName.size() >= 1 &&
+          request.resource.data.studentName.size() <= 40 &&
+          request.resource.data.classLabel is string &&
+          request.resource.data.classLabel.size() <= 20 &&
+          request.resource.data.score is number &&
+          request.resource.data.score >= 0 &&
+          request.resource.data.score <= challenge().questionCount &&
+          request.resource.data.total == challenge().questionCount &&
+          request.resource.data.totalTimeSec is number &&
+          request.resource.data.totalTimeSec >= 0 &&
+          request.resource.data.totalTimeSec <= 3600 &&
+          request.resource.data.missedTags is list &&
+          request.resource.data.missedTags.size() <= 10 &&
+          request.resource.data.submittedAt == request.time;
+        allow update: if false;
+      }
+    }
   }
 }

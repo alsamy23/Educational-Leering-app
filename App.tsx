@@ -17,6 +17,7 @@ import {
 import { Button } from './components/Button';
 import { PlayableSampleQuestionCard, getSpeedAccuracyFeedback } from './components/PlayableSampleQuestionCard';
 import { SeoPilotPage, LegalPage, NotFoundPage } from './components/PhaseOnePages';
+import { ClassroomChallengePage } from './components/ClassroomChallenge';
 import { getSeoPageByPath, hasNonIndexableQuery, NOT_FOUND_META, SITE_ORIGIN } from './lib/seoPages.js';
 import { db, auth, loginWithGoogle, loginAnonymously, logout, handleFirestoreError, OperationType } from './firebase';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
@@ -1372,6 +1373,7 @@ export default function App() {
       case '/rewards':
         return AppScreen.LEGAL_REWARDS;
       default:
+        if (normalized === '/classroom' || normalized.startsWith('/classroom/')) return AppScreen.CLASSROOM_LINK;
         // /topics and every board topic page are real indexable SEO pages,
         // not 404s. Mapping them to NOT_FOUND made React set noindex and
         // remove the canonical after hydration (Search Console flagged it).
@@ -3638,6 +3640,7 @@ export default function App() {
       case '/rewards':
         return AppScreen.LEGAL_REWARDS;
       default:
+        if (normalized === '/classroom' || normalized.startsWith('/classroom/')) return AppScreen.CLASSROOM_LINK;
         return getSeoPageByPath(normalized) ? AppScreen.SEO_PILOT : AppScreen.NOT_FOUND;
     }
   }, []);
@@ -4191,6 +4194,14 @@ export default function App() {
                   </Button>
                 </div>
 
+
+                <button
+                  type="button"
+                  onClick={() => navigateToScreen(AppScreen.CLASSROOM_LINK, '/classroom')}
+                  className="mt-2 text-[12px] md:text-sm font-headline font-extrabold text-amber-300 hover:text-amber-200 underline underline-offset-4 cursor-pointer"
+                >
+                  Teacher? Create a Classroom Challenge Link for your class
+                </button>
                 <p className="text-[11px] md:text-xs font-mono text-slate-300 tracking-wide">
                   Instant score • Weak topics • Next level
                 </p>
@@ -5771,6 +5782,24 @@ export default function App() {
               <LegalPage
                 screen={currentScreen}
                 onBack={() => navigateToScreen(AppScreen.ENTRY, '/')}
+              />
+            </motion.div>
+          )}
+
+          {/* CLASSROOM CHALLENGE LINK (teacher create / student guest play) */}
+          {currentScreen === AppScreen.CLASSROOM_LINK && (
+            <motion.div key="classroom_link" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="w-full">
+              <ClassroomChallengePage
+                token={(() => {
+                  const parts = (window.location.pathname || '').split('/').filter(Boolean);
+                  return parts[0] === 'classroom' && parts[1] ? decodeURIComponent(parts[1]) : undefined;
+                })()}
+                currentUser={currentUser}
+                authLoading={authLoading}
+                profile={user}
+                onGoogleLogin={() => void handleGoogleLogin()}
+                onBack={() => navigateToScreen(AppScreen.ENTRY, '/')}
+                onOpenChallenge={(id) => navigateToScreen(AppScreen.CLASSROOM_LINK, `/classroom/${id}`)}
               />
             </motion.div>
           )}
