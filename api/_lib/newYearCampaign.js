@@ -332,6 +332,116 @@ async function loadRecipients(config) {
   };
 }
 
+
+// ---------- Direct-send export (Muse cron + Brevo connector) ----------
+// The Brevo key lives in Muse Secure Vault, not Vercel. During the send
+// window only, this endpoint exports a batch of recipients + rendered emails
+// encrypted to Muse's public key (hybrid RSA-OAEP + AES-256-GCM). Anyone
+// fetching it gets ciphertext only. Claims are logged so batches never
+// double-send; the export token (inside the ciphertext) authenticates the
+// confirm callback that marks each uid sent/failed.
+export const DIRECT_PUBLIC_KEY_PEM = `-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAjioKbbAE3tZSa1gJgT2N
+e6gO+zofCFWELyKndguhQRkVPChRGG7J29ePjeGRmzsxz1yVSyH9NcgOTHGJpInb
+hilVJE7KxX0DPh66ytLsd6s/57dRzx1mU46UWmgL2BxXJAcUHyEVz5Gq9xk8YJDO
+LBu56I4QVCP7TKpUoNlJcZOAsBBZDeAmKTOWuYPwRIXVYzYlLYmbQ1AE73bqvPCU
+ELfp5XEs49MMM02HB0dufejtm7SoMEqE+MykKzys0nmxtBg0mHjS9utTOZ71XWzW
+5CM5hPo8pZZPR1YUbw/9xWOolYvTu6LqAlhvrxBJYzzoxVPsyqUefBT3fTEG53K7
+KA2fdTm/GKyc/XYWxcusl3dT58ZetjjfzYWcGWVl7JhOMhRAYcyfC+qHhV+zNaFk
+LOu6M1MbBuNGiUO0S4Owe2p70uJkynwCU0z4BHGFyzex6wSjLkqjp37SKfQ0XEUk
+vybOw0XCtWBXGxOERTYcRa7h4ESKCaxJgoYN2oI0u5pnAgMBAAE=
+-----END PUBLIC KEY-----`;
+export function encryptForDirectSend(obj, publicKeyPem = DIRECT_PUBLIC_KEY_PEM) {
+  const aesKey = crypto.randomBytes(32);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', aesKey, iv);
+  const data = Buffer.concat([cipher.update(JSON.stringify(obj), 'utf8'), cipher.final()]);
+  const wrappedKey = crypto.publicEncrypt(
+    { key: publicKeyPem, padding: crypto.constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, aesKey);
+  return {
+    wrappedKey: wrappedKey.toString('base64'), iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64'),
+  };
+}
+const sha256hex = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
+
+async function directExport(config, batchCap) {
+  const missing = missingEnv().filter((m) => !m.startsWith('BREVO') && !m.startsWith('CRON'));
+  if (missing.length) return { status: 503, body: { success: false, error: 'Campaign env not configured.', missingEnv: missing } };
+  const loaded = await loadRecipients(config);
+  if (!loaded) return { status: 503, body: { success: false, error: 'Recipient list unavailable.' } };
+  const { token, projectId, scholarDb, recipients, excluded } = loaded;
+  const sends = await firestoreListIds(token, projectId, scholarDb, 'emailCampaignSends');
+  const sendById = new Map(sends.docs.map((d) => [d.name.split('/').pop(), d.fields || {}]));
+  const now = Date.now();
+  const eligible = []; let alreadySent = 0; let claimedActive = 0;
+  for (const r of recipients) {
+    const prior = sendById.get(`${CAMPAIGN_ID}_${r.uid}`);
+    if (prior && prior.status?.stringValue === 'sent') { alreadySent++; continue; }
+    if (prior && prior.status?.stringValue === 'claimed') {
+      const claimedAt = Date.parse(prior.claimedAt?.stringValue || '');
+      if (claimedAt && now - claimedAt < 2 * 3600 * 1000) { claimedActive++; continue; }
+    }
+    if (prior && !prior.status) { alreadySent++; continue; } // legacy server-sent log
+    eligible.push(r);
+  }
+  const batch = eligible.slice(0, batchCap);
+  const exportId = crypto.randomBytes(12).toString('hex');
+  const exportToken = crypto.randomBytes(32).toString('hex');
+  const secret = campaignSecret();
+  const items = [];
+  for (const r of batch) {
+    await firestoreSetDoc(token, projectId, scholarDb, `emailCampaignSends/${CAMPAIGN_ID}_${r.uid}`, {
+      campaign: CAMPAIGN_ID, uid: r.uid, emailHash: optOutDocId(r.email),
+      status: 'claimed', claimedAt: new Date().toISOString(), exportId, provider: 'brevo-direct',
+    });
+    const unsub = `https://scholarearn.com/api/email-campaign?action=unsubscribe&uid=${encodeURIComponent(r.uid)}&email=${encodeURIComponent(r.email)}&token=${unsubscribeToken(r.uid, r.email, secret)}`;
+    const mail = buildNewYearEmail(r.name, unsub);
+    items.push({ uid: r.uid, email: r.email, name: r.name, subject: mail.subject, html: mail.html, text: mail.text, unsubscribeUrl: unsub });
+  }
+  await firestoreSetDoc(token, projectId, scholarDb, `emailCampaignExports/${exportId}`, {
+    campaign: CAMPAIGN_ID, tokenHash: sha256hex(exportToken),
+    count: String(items.length), createdAt: new Date().toISOString(),
+  });
+  return {
+    status: 200,
+    body: {
+      success: true, exportId, batchCount: items.length,
+      recipientCount: recipients.length, alreadySent, claimedActive,
+      remainingAfterBatch: eligible.length - batch.length, excluded,
+      smartpeRegisteredOverlap: loaded.smartpeRegisteredOverlap,
+      smartpeAlreadySentOverlap: loaded.smartpeAlreadySentOverlap,
+      encrypted: encryptForDirectSend({ exportId, exportToken, items }),
+    },
+  };
+}
+
+async function directConfirm(config, body) {
+  const exportId = String(body.exportId || '');
+  const tokenParam = String(body.token || '');
+  const results = Array.isArray(body.results) ? body.results.slice(0, 300) : [];
+  if (!/^[a-f0-9]{24}$/.test(exportId) || !tokenParam) return { status: 400, body: { success: false, error: 'Bad confirm.' } };
+  const sa = serviceAccount();
+  if (!sa) return { status: 503, body: { success: false, error: 'Unavailable.' } };
+  const token = await googleAccessToken(sa);
+  const exp = await firestoreGetDoc(token, config.projectId, config.firestoreDatabaseId, `emailCampaignExports/${exportId}`);
+  const expected = exp?.fields?.tokenHash?.stringValue || '';
+  if (!expected || !timingSafeEqualStr(sha256hex(tokenParam), expected)) {
+    return { status: 403, body: { success: false, error: 'Invalid export token.' } };
+  }
+  let sent = 0; let failed = 0;
+  for (const r of results) {
+    if (!r || typeof r.uid !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(r.uid)) continue;
+    const ok = r.status === 'sent';
+    await firestoreSetDoc(token, config.projectId, config.firestoreDatabaseId, `emailCampaignSends/${CAMPAIGN_ID}_${r.uid}`, {
+      status: ok ? 'sent' : 'failed', sentAt: new Date().toISOString(),
+      messageId: String(r.messageId || '').slice(0, 200), exportId,
+    });
+    if (ok) sent++; else failed++;
+  }
+  return { status: 200, body: { success: true, sent, failed } };
+}
+
 async function brevoSend({ to, name, subject, html, text, unsubscribeUrl }) {
   const key = (process.env.BREVO_API_KEY || '').trim();
   if (!key) return { success: false, error: 'BREVO_API_KEY not configured' };
@@ -352,7 +462,7 @@ async function brevoSend({ to, name, subject, html, text, unsubscribeUrl }) {
 }
 
 async function runCampaign(config, dryRun) {
-  const missing = missingEnv();
+  const missing = dryRun ? missingEnv().filter((m) => !m.startsWith('BREVO') && !m.startsWith('CRON')) : missingEnv();
   if (missing.length) return { status: 503, body: { success: false, error: 'Campaign env not configured.', missingEnv: missing } };
   const loaded = await loadRecipients(config);
   if (!loaded) return { status: 503, body: { success: false, error: 'Firebase service account env is not configured; recipient list unavailable.' } };
@@ -439,6 +549,22 @@ export function createHandler(config) {
         });
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         return res.end('<h1>Unsubscribed</h1><p>You will not receive ScholarEarn update emails. Account emails may still be sent when needed.</p>');
+      }
+      if (action === 'direct-count') {
+        const out = await runCampaign(config, true);
+        return json(res, out.status, out.body);
+      }
+      if (action === 'direct-export') {
+        if (req.method !== 'POST') return json(res, 405, { success: false, error: 'POST only.' });
+        if (!isSendWindow()) return json(res, 403, { success: false, error: 'Outside send window (2027-01-01/02 08:00-20:00 IST).' });
+        const cap = Math.max(1, Math.min(150, Number(readBody(req).batchCap) || 100));
+        const out = await directExport(config, cap);
+        return json(res, out.status, out.body);
+      }
+      if (action === 'direct-confirm') {
+        if (req.method !== 'POST') return json(res, 405, { success: false, error: 'POST only.' });
+        const out = await directConfirm(config, readBody(req));
+        return json(res, out.status, out.body);
       }
       if (action === 'cron') {
         const expected = (process.env.CRON_SECRET || '').trim();
