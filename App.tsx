@@ -4899,7 +4899,7 @@ export default function App() {
                   <a href="/rewards" onClick={(e) => { e.preventDefault(); navigateToScreen(AppScreen.LEGAL_REWARDS, '/rewards'); }} className="hover:text-sky-300 transition-colors cursor-pointer">Rewards Rules</a>
                 </nav>
                 <p className="text-[11px] text-slate-400">
-                  © 2026 ScholarEarn. Know it? Answer it faster in the exam. <a href="mailto:alsamy36@gmail.com" className="text-sky-300 hover:underline">alsamy36@gmail.com</a>
+                  © 2026 ScholarEarn. Know it? Answer it faster in the exam. <a href="mailto:support@scholarearn.com" className="text-sky-300 hover:underline">support@scholarearn.com</a>
                 </p>
               </footer>
             </motion.div>

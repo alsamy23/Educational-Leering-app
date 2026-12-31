@@ -36,6 +36,23 @@
   },
   "headers": [
     {
+      "source": "/api/email-campaign",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        }
+      ]
+    },
+    {
       "source": "/classroom",
       "headers": [
         {
@@ -233,6 +250,16 @@
           "value": "noindex, follow"
         }
       ]
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/email-campaign?action=cron",
+      "schedule": "0 3 1 1 *"
+    },
+    {
+      "path": "/api/email-campaign?action=cron",
+      "schedule": "0 3 2 1 *"
     }
   ]
 }

@@ -1,0 +1,408 @@
+import crypto from 'node:crypto';
+
+// ScholarEarn New Year 2027 registered-user campaign.
+// Fail-closed: needs a Firebase service account + Brevo key + secrets in
+// Vercel env (never in code/chat). Recipients are ScholarEarn-specific:
+// uid present in the ScholarEarn Firestore `users` collection AND a verified,
+// non-disabled, non-anonymous Firebase Auth account. The Auth project is
+// shared with SmartPE India, so Auth alone must never be the recipient list.
+
+export const CAMPAIGN_ID = 'new-year-2027';
+export const SENDER = { name: 'ScholarEarn', email: 'support@scholarearn.com' };
+export const FOUNDER_EMAIL = 'alsamy36@gmail.com';
+export const SMARTPE_DB_ID = 'ai-studio-7dd992b8-a371-4c71-9a3c-5465d1858cef';
+export const DEFAULT_BATCH_CAP = 200; // Brevo free ~300/day shared with SmartPE (25 at 08:00)
+
+const emailOk = (e) => /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(e) && e.length <= 254;
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/** Pure recipient selection, unit-tested in scripts/test-new-year-campaign.mjs */
+export function selectRecipients({ scholarUids, authUsers, optOutEmails = new Set(), optOutUids = new Set() }) {
+  const authByUid = new Map(authUsers.map((u) => [u.localId, u]));
+  const seen = new Set();
+  const recipients = [];
+  const excluded = { noAuthAccount: 0, anonymous: 0, disabled: 0, unverified: 0, invalid: 0, duplicate: 0, optedOut: 0 };
+  for (const uid of scholarUids) {
+    const u = authByUid.get(uid);
+    if (!u) { excluded.noAuthAccount++; continue; }
+    const providers = (u.providerUserInfo || []).map((p) => p.providerId);
+    const email = (u.email || '').trim().toLowerCase();
+    if (!email && providers.includes('anonymous')) { excluded.anonymous++; continue; }
+    if (u.disabled) { excluded.disabled++; continue; }
+    if (!u.emailVerified) { excluded.unverified++; continue; }
+    if (!emailOk(email)) { excluded.invalid++; continue; }
+    if (seen.has(email)) { excluded.duplicate++; continue; }
+    seen.add(email);
+    if (optOutEmails.has(email) || optOutUids.has(uid)) { excluded.optedOut++; continue; }
+    recipients.push({ uid, email, name: (u.displayName || '').trim().slice(0, 80) || 'Student' });
+  }
+  return { recipients, excluded };
+}
+
+export const optOutDocId = (email) => crypto.createHash('sha256').update(email.trim().toLowerCase()).digest('hex');
+export function unsubscribeToken(uid, email, secret) {
+  return crypto.createHmac('sha256', secret).update(`${uid}.${email.trim().toLowerCase()}`).digest('base64url');
+}
+export function verifyUnsubscribeToken(uid, email, token, secret) {
+  if (!uid || !emailOk((email || '').trim().toLowerCase()) || !token || !secret) return false;
+  const expected = Buffer.from(unsubscribeToken(uid, email, secret));
+  const got = Buffer.from(token);
+  return expected.length === got.length && crypto.timingSafeEqual(expected, got);
+}
+function timingSafeEqualStr(a, b) {
+  const ba = Buffer.from(String(a || '')); const bb = Buffer.from(String(b || ''));
+  return ba.length === bb.length && ba.length > 0 && crypto.timingSafeEqual(ba, bb);
+}
+
+/** Send window: 1-2 Jan 2027, 08:00-20:00 IST (day 2 = split-batch overflow). */
+export function isSendWindow(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false,
+  }).formatToParts(now);
+  const p = Object.fromEntries(parts.map((x) => [x.type, x.value]));
+  return p.year === '2027' && p.month === '01' && (p.day === '01' || p.day === '02')
+    && Number(p.hour) >= 8 && Number(p.hour) < 20;
+}
+
+export function buildNewYearEmail(name, unsubscribeUrl) {
+  const first = esc((name || 'Student').split(' ')[0]);
+  const subject = `🎉 Happy New Year 2027, ${(name || 'Student').split(' ')[0]} — Know it? Answer it faster in the exam.`;
+  const features = [
+    ['Daily Board 20', '20 questions for your class (10 or 12) and subject, fresh every day — practise the board pattern daily'],
+    ['20 CBSE Board Topics', '20 important questions each, grouped by marks, with answer points and time budgets'],
+    ['Case-Study Speed Mode', '4-mark cases with a 6-minute timer — see your time per mark and marks per minute'],
+    ['Classroom Challenge', 'teachers share one link or QR, students play as guests, teacher sees scores and weak topics'],
+    ['Timed Topic Challenges', 'pick one topic, beat the timer, clear levels — instant score, weak topics and your next step'],
+    ['Report a Question', 'spot a wrong or unclear question? Report it in one tap and help us improve'],
+  ];
+  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;background:#0B0F19;font-family:Arial,Helvetica,sans-serif;color:#F8FAFC">
+<div style="max-width:600px;margin:0 auto;padding:24px 16px">
+  <div style="text-align:center;padding:28px 16px;background:#131C31;border:1px solid #1E294B;border-radius:16px">
+    <div style="font-size:34px;font-weight:800;color:#F8FAFC">Scholar<span style="color:#38BDF8">Earn</span></div>
+    <div style="margin-top:6px;font-size:15px;color:#FCD34D;font-weight:700">Know it? Answer it faster in the exam.</div>
+  </div>
+  <div style="background:#131C31;border:1px solid #1E294B;border-radius:16px;padding:28px 24px;margin-top:16px">
+    <h1 style="margin:0 0 12px;font-size:26px;color:#F8FAFC">🎉 Happy New Year 2027, ${first}!</h1>
+    <p style="line-height:1.6;color:#E2E8F0">Many students know the answer — but lose marks because time gets over. This year, train your exam speed, one topic at a time, and prepare for the board exam the smart way.</p>
+    <h2 style="font-size:18px;color:#FCD34D;margin:22px 0 10px">Start 2027 with</h2>
+    <ul style="line-height:1.9;color:#E2E8F0;padding-left:20px;margin:0">
+      ${features.map(([t, d]) => `<li><b>${t}</b> — ${d}</li>`).join('\n      ')}
+    </ul>
+    <p style="line-height:1.6;color:#E2E8F0">Free to try. Play as guest — login only to save your progress. Rewards are badges and points inside the app, <b>no cash payment</b>. Questions are expected-type practice, not guaranteed board questions or marks — always verify with your textbook and teacher.</p>
+    <div style="text-align:center;margin:26px 0">
+      <a href="https://scholarearn.com/daily-board-20" style="background:#2563EB;color:#fff;text-decoration:none;font-weight:700;padding:14px 30px;border-radius:10px;display:inline-block">Start Daily Board 20</a>
+    </div>
+    <p style="line-height:1.6;color:#E2E8F0">Share ScholarEarn with one student or teacher who loses marks on time. Happy New Year and all the best for your exams!</p>
+    <p style="line-height:1.6;color:#F8FAFC"><b>L Samy — Founder and CEO, ScholarEarn</b><br>Teacher, 15+ years</p>
+  </div>
+  <p style="text-align:center;font-size:12px;color:#94A3B8;line-height:1.7;margin-top:18px">
+    ScholarEarn · <a href="https://scholarearn.com" style="color:#38BDF8">scholarearn.com</a> · support@scholarearn.com<br>
+    You are receiving this because you registered on ScholarEarn. <a href="${esc(unsubscribeUrl)}" style="color:#94A3B8">Unsubscribe</a>
+  </p>
+</div></body></html>`;
+  const text = [
+    'ScholarEarn',
+    'Know it? Answer it faster in the exam.',
+    '',
+    `Happy New Year 2027, ${(name || 'Student').split(' ')[0]}!`,
+    '',
+    'Many students know the answer — but lose marks because time gets over.',
+    'This year, train your exam speed, one topic at a time.',
+    '',
+    'Start 2027 with:',
+    ...features.map(([t, d]) => `- ${t} — ${d}`),
+    '',
+    'Free to try. Play as guest — login only to save your progress.',
+    'Rewards are badges and points inside the app. No cash payment.',
+    'Questions are expected-type practice, not guaranteed board questions or marks — always verify with your textbook and teacher.',
+    '',
+    'Start Daily Board 20: https://scholarearn.com/daily-board-20',
+    '',
+    'Share ScholarEarn with one student or teacher who loses marks on time.',
+    'Happy New Year and all the best for your exams!',
+    '',
+    'L Samy — Founder and CEO, ScholarEarn',
+    'Teacher, 15+ years',
+    '',
+    '—',
+    'ScholarEarn · scholarearn.com · support@scholarearn.com',
+    'You are receiving this because you registered on ScholarEarn.',
+    `Unsubscribe: ${unsubscribeUrl}`,
+  ].join('\n');
+  return { subject, html, text };
+}
+
+// ---------- Google service-account REST (no extra dependency) ----------
+function serviceAccount() {
+  const raw = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
+  const b64 = (process.env.FIREBASE_SERVICE_ACCOUNT_BASE64 || '').trim();
+  if (!raw && !b64) return null;
+  try {
+    const parsed = JSON.parse(raw || Buffer.from(b64, 'base64').toString('utf8'));
+    if (!parsed.client_email || !parsed.private_key) return null;
+    parsed.private_key = String(parsed.private_key).replace(/\\n/g, '\n');
+    return parsed;
+  } catch { return null; }
+}
+const b64url = (buf) => Buffer.from(buf).toString('base64url');
+async function googleAccessToken(sa) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claims = b64url(JSON.stringify({
+    iss: sa.client_email, sub: sa.client_email,
+    aud: 'https://oauth2.googleapis.com/token',
+    scope: 'https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/identitytoolkit',
+    iat: now, exp: now + 3600,
+  }));
+  const signer = crypto.createSign('RSA-SHA256');
+  signer.update(`${header}.${claims}`);
+  const jwt = `${header}.${claims}.${signer.sign(sa.private_key, 'base64url')}`;
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: jwt }),
+  });
+  if (!res.ok) throw new Error(`Google token exchange failed (${res.status})`);
+  return (await res.json()).access_token;
+}
+async function firestoreListIds(token, projectId, dbId, collection) {
+  const ids = []; const docs = [];
+  let pageToken = '';
+  do {
+    const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${dbId}/documents/${collection}?pageSize=1000${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new Error(`Firestore list ${collection} failed (${res.status})`);
+    const data = await res.json();
+    for (const d of data.documents || []) { ids.push(d.name.split('/').pop()); docs.push(d); }
+    pageToken = data.nextPageToken || '';
+  } while (pageToken);
+  return { ids, docs };
+}
+async function firestoreGetDoc(token, projectId, dbId, path) {
+  const res = await fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/${dbId}/documents/${path}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Firestore get failed (${res.status})`);
+  return res.json();
+}
+async function firestoreSetDoc(token, projectId, dbId, path, fields) {
+  const mask = Object.keys(fields).map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&');
+  const body = { fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, { stringValue: String(v) }])) };
+  const res = await fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/${dbId}/documents/${path}?${mask}`, {
+    method: 'PATCH', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`Firestore write failed (${res.status})`);
+}
+async function listAuthUsers(token, projectId) {
+  const users = []; let nextPageToken = '';
+  do {
+    const url = `https://identitytoolkit.googleapis.com/v1/projects/${projectId}/accounts:batchGet?maxResults=1000${nextPageToken ? `&nextPageToken=${encodeURIComponent(nextPageToken)}` : ''}`;
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new Error(`Auth list failed (${res.status})`);
+    const data = await res.json();
+    users.push(...(data.users || []));
+    nextPageToken = data.nextPageToken || '';
+  } while (nextPageToken);
+  return users;
+}
+
+export function missingEnv() {
+  const missing = [];
+  if (!serviceAccount()) missing.push('FIREBASE_SERVICE_ACCOUNT_JSON (or FIREBASE_SERVICE_ACCOUNT_BASE64)');
+  if (!(process.env.BREVO_API_KEY || '').trim()) missing.push('BREVO_API_KEY');
+  if (!(process.env.EMAIL_UNSUBSCRIBE_SECRET || process.env.CRON_SECRET || '').trim()) missing.push('EMAIL_UNSUBSCRIBE_SECRET');
+  if (!(process.env.CRON_SECRET || '').trim()) missing.push('CRON_SECRET');
+  return missing;
+}
+const campaignSecret = () => (process.env.EMAIL_UNSUBSCRIBE_SECRET || process.env.CRON_SECRET || '').trim();
+
+async function loadRecipients(config) {
+  const sa = serviceAccount();
+  if (!sa) return null;
+  const token = await googleAccessToken(sa);
+  const projectId = config.projectId;
+  const scholarDb = config.firestoreDatabaseId;
+  const [scholarUsers, optOuts, authUsers] = await Promise.all([
+    firestoreListIds(token, projectId, scholarDb, 'users'),
+    firestoreListIds(token, projectId, scholarDb, 'emailOptOuts'),
+    listAuthUsers(token, projectId),
+  ]);
+  const optOutEmails = new Set(); const optOutUids = new Set();
+  for (const d of optOuts.docs) {
+    const f = d.fields || {};
+    if (f.email?.stringValue) optOutEmails.add(f.email.stringValue.toLowerCase());
+    if (f.uid?.stringValue) optOutUids.add(f.uid.stringValue);
+  }
+  const { recipients, excluded } = selectRecipients({
+    scholarUids: scholarUsers.ids, authUsers, optOutEmails, optOutUids,
+  });
+  // Overlap with SmartPE (count only): dual-registered and already-sent.
+  let smartpeRegisteredOverlap = null; let smartpeAlreadySentOverlap = null;
+  try {
+    const [smartpeUsers, smartpeSends] = await Promise.all([
+      firestoreListIds(token, projectId, SMARTPE_DB_ID, 'users'),
+      firestoreListIds(token, projectId, SMARTPE_DB_ID, 'emailCampaignSends'),
+    ]);
+    const spUids = new Set(smartpeUsers.ids);
+    const spSent = new Set(smartpeSends.ids);
+    smartpeRegisteredOverlap = recipients.filter((r) => spUids.has(r.uid)).length;
+    smartpeAlreadySentOverlap = recipients.filter((r) => spSent.has(`${CAMPAIGN_ID}_${r.uid}`)).length;
+  } catch { /* overlap is informational only */ }
+  return {
+    token, projectId, scholarDb, recipients, excluded,
+    scholarUserDocs: scholarUsers.ids.length, totalAuthUsers: authUsers.length,
+    smartpeRegisteredOverlap, smartpeAlreadySentOverlap,
+  };
+}
+
+async function brevoSend({ to, name, subject, html, text, unsubscribeUrl }) {
+  const key = (process.env.BREVO_API_KEY || '').trim();
+  if (!key) return { success: false, error: 'BREVO_API_KEY not configured' };
+  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: { 'api-key': key, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      sender: SENDER, replyTo: SENDER,
+      to: [{ email: to, name: name || undefined }],
+      subject, htmlContent: html, textContent: text,
+      headers: { 'List-Unsubscribe': `<${unsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+      tags: ['scholarearn-new-year-2027'],
+    }),
+  });
+  if (!res.ok) return { success: false, error: `Brevo ${res.status}` };
+  const data = await res.json().catch(() => ({}));
+  return { success: true, messageId: data.messageId || null };
+}
+
+async function runCampaign(config, dryRun) {
+  const missing = missingEnv();
+  if (missing.length) return { status: 503, body: { success: false, error: 'Campaign env not configured.', missingEnv: missing } };
+  const loaded = await loadRecipients(config);
+  if (!loaded) return { status: 503, body: { success: false, error: 'Firebase service account env is not configured; recipient list unavailable.' } };
+  const { token, projectId, scholarDb, recipients, excluded } = loaded;
+  const counts = {
+    scholarUserDocs: loaded.scholarUserDocs, totalAuthUsers: loaded.totalAuthUsers,
+    recipientCount: recipients.length, excluded,
+    smartpeRegisteredOverlap: loaded.smartpeRegisteredOverlap,
+    smartpeAlreadySentOverlap: loaded.smartpeAlreadySentOverlap,
+  };
+  if (dryRun) return { status: 200, body: { success: true, dryRun: true, ...counts } };
+  const cap = Math.max(1, Math.min(250, Number(process.env.NEW_YEAR_BATCH_CAP) || DEFAULT_BATCH_CAP));
+  const secret = campaignSecret();
+  let sent = 0; let skippedAlreadySent = 0; let failed = 0; let attempted = 0;
+  for (const r of recipients) {
+    if (attempted >= cap) break;
+    const sendPath = `emailCampaignSends/${CAMPAIGN_ID}_${r.uid}`;
+    const prior = await firestoreGetDoc(token, projectId, scholarDb, sendPath);
+    if (prior) { skippedAlreadySent++; continue; }
+    attempted++;
+    const unsub = `https://scholarearn.com/api/email-campaign?action=unsubscribe&uid=${encodeURIComponent(r.uid)}&email=${encodeURIComponent(r.email)}&token=${unsubscribeToken(r.uid, r.email, secret)}`;
+    const mail = buildNewYearEmail(r.name, unsub);
+    const result = await brevoSend({ to: r.email, name: r.name, ...mail, unsubscribeUrl: unsub });
+    if (result.success) {
+      sent++;
+      await firestoreSetDoc(token, projectId, scholarDb, sendPath, {
+        campaign: CAMPAIGN_ID, uid: r.uid, emailHash: optOutDocId(r.email),
+        sentAt: new Date().toISOString(), provider: 'brevo', messageId: result.messageId || '',
+      });
+    } else failed++;
+  }
+  return {
+    status: 200,
+    body: {
+      success: failed === 0, ...counts, sent, skippedAlreadySent, failed,
+      batchCap: cap, remainingAfterBatch: Math.max(0, recipients.length - skippedAlreadySent - attempted),
+    },
+  };
+}
+
+async function requireFounder(req, config) {
+  const auth = String(req.headers?.authorization || '');
+  const idToken = auth.replace(/^Bearer\s+/i, '').trim();
+  if (!idToken) return false;
+  const res = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(config.apiKey)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idToken }),
+  });
+  if (!res.ok) return false;
+  const data = await res.json().catch(() => ({}));
+  const u = (data.users || [])[0];
+  return !!u && (u.email || '').toLowerCase() === FOUNDER_EMAIL && u.emailVerified === true;
+}
+
+const json = (res, status, body) => {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.end(JSON.stringify(body));
+};
+const readBody = (req) => (req.body && typeof req.body === 'object' ? req.body : {});
+
+export function createHandler(config) {
+  return async function handler(req, res) {
+    try {
+      const url = new URL(req.url || '/', 'https://scholarearn.com');
+      const action = url.searchParams.get('action') || '';
+      if (action === 'status') {
+        // Counts of configuration only; no secrets, no recipient data.
+        return json(res, 200, { success: true, campaign: CAMPAIGN_ID, missingEnv: missingEnv(), sendWindowOpen: isSendWindow() });
+      }
+      if (action === 'unsubscribe') {
+        const uid = url.searchParams.get('uid') || readBody(req).uid || '';
+        const email = (url.searchParams.get('email') || readBody(req).email || '').trim().toLowerCase();
+        const tokenParam = url.searchParams.get('token') || readBody(req).token || '';
+        if (!verifyUnsubscribeToken(uid, email, tokenParam, campaignSecret())) {
+          res.statusCode = 403; return res.end('Invalid unsubscribe link.');
+        }
+        const sa = serviceAccount();
+        if (!sa) { res.statusCode = 503; return res.end('Unsubscribe temporarily unavailable. Email support@scholarearn.com.'); }
+        const token = await googleAccessToken(sa);
+        await firestoreSetDoc(token, config.projectId, config.firestoreDatabaseId, `emailOptOuts/${optOutDocId(email)}`, {
+          uid, email, optedOutAt: new Date().toISOString(), source: CAMPAIGN_ID,
+        });
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        return res.end('<h1>Unsubscribed</h1><p>You will not receive ScholarEarn update emails. Account emails may still be sent when needed.</p>');
+      }
+      if (action === 'cron') {
+        const expected = (process.env.CRON_SECRET || '').trim();
+        const provided = String(req.headers?.['x-cron-secret'] || String(req.headers?.authorization || '').replace(/^Bearer\s+/i, '')).trim();
+        if (!expected || !timingSafeEqualStr(provided, expected)) return json(res, 403, { success: false, error: 'Unauthorized scheduled request.' });
+        if (!isSendWindow()) return json(res, 200, { success: true, skipped: true, reason: 'Outside 2027-01-01/02 08:00-20:00 IST send window.' });
+        const out = await runCampaign(config, false);
+        return json(res, out.status, out.body);
+      }
+      if (action === 'recipients' || action === 'send' || action === 'test') {
+        if (!(await requireFounder(req, config))) return json(res, 401, { success: false, error: 'Founder login required.' });
+        if (action === 'test') {
+          const missing = missingEnv().filter((m) => m.startsWith('BREVO'));
+          if (missing.length) return json(res, 503, { success: false, error: 'Brevo env not configured.', missingEnv: missing });
+          const unsub = 'https://scholarearn.com/api/email-campaign?action=unsubscribe&uid=test&email=test%40scholarearn.com&token=test';
+          const mail = buildNewYearEmail('L Samy', unsub);
+          const result = await brevoSend({
+            to: FOUNDER_EMAIL, name: 'L Samy',
+            subject: `[TEST] ${mail.subject}`, html: mail.html, text: mail.text, unsubscribeUrl: unsub,
+          });
+          return json(res, result.success ? 200 : 502, { success: result.success, testTo: 'founder', messageId: result.messageId || null, error: result.error || null });
+        }
+        if (action === 'recipients') {
+          const out = await runCampaign(config, true);
+          return json(res, out.status, out.body);
+        }
+        const body = readBody(req);
+        const dryRun = body.dryRun !== false;
+        if (!dryRun && body.confirm !== 'SEND_NEW_YEAR_2027_SCHOLAREARN') {
+          return json(res, 400, { success: false, error: 'confirm must be SEND_NEW_YEAR_2027_SCHOLAREARN' });
+        }
+        if (!dryRun && !isSendWindow()) return json(res, 400, { success: false, error: 'Outside send window (2027-01-01/02 08:00-20:00 IST).' });
+        const out = await runCampaign(config, dryRun);
+        return json(res, out.status, out.body);
+      }
+      return json(res, 404, { success: false, error: 'Unknown action.' });
+    } catch (err) {
+      console.error('Email campaign error:', err?.message || 'unknown');
+      return json(res, 503, { success: false, error: 'Campaign unavailable.' });
+    }
+  };
+}

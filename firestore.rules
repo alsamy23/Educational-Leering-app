@@ -187,6 +187,15 @@ service cloud.firestore {
       allow update: if false;
     }
 
+    // Email campaign opt-outs + idempotent send log: server-only
+    // (service account bypasses rules). No client access at all.
+    match /emailOptOuts/{docId} {
+      allow read, write: if false;
+    }
+    match /emailCampaignSends/{docId} {
+      allow read, write: if false;
+    }
+
     match /classroomChallenges/{challengeId} {
       allow get: if resource.data.status == 'open' && resource.data.expiresAt > request.time
                  || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);

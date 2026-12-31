@@ -161,7 +161,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ screen, onBack }) => {
         },
         {
           heading: 'Contact',
-          body: 'Built by L Samy, teacher with 15+ years of experience. Questions, feedback, or data deletion requests can be sent to alsamy36@gmail.com.'
+          body: 'Built by L Samy, teacher with 15+ years of experience. Questions, feedback, or data deletion requests can be sent to support@scholarearn.com.'
         }
       ]
     },
@@ -194,8 +194,12 @@ export const LegalPage: React.FC<LegalPageProps> = ({ screen, onBack }) => {
           body: 'If you report a question or rate a round, we store only the question, your reason or star rating, and the board/class/subject/topic context, with a pseudonymous guest ID to prevent misuse. No name or email is stored with feedback. Only the founder can view feedback, and it is used to fix wrong questions and improve quality.'
         },
         {
+          heading: 'Update Emails',
+          body: 'If you register with Google sign-in, we may occasionally email you about new ScholarEarn features and board-exam practice from support@scholarearn.com. Every update email has an unsubscribe link; unsubscribing stops update emails and does not delete your account or progress. We do not sell email addresses or send advertising for other companies.'
+        },
+        {
           heading: 'Retention, Deletion and Export',
-          body: 'Guest data stays in your browser until you clear browser storage. Signed-in progress is kept while your account is active so your levels are not lost. To export or delete your saved data, email alsamy36@gmail.com from your sign-in email address and we will act on the request. Last updated: 30 December 2026.'
+          body: 'Guest data stays in your browser until you clear browser storage. Signed-in progress is kept while your account is active so your levels are not lost. To export or delete your saved data, email support@scholarearn.com from your sign-in email address and we will act on the request. Last updated: 31 December 2026.'
         }
       ]
     },
@@ -277,7 +281,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ screen, onBack }) => {
         </div>
 
         <p className="text-[11px] font-body text-[#64748b] pt-3 border-t border-[#e4dcc4]">
-          ScholarEarn · Contact: <a href="mailto:alsamy36@gmail.com" className="text-[#1e3a8a] font-bold hover:underline">alsamy36@gmail.com</a>
+          ScholarEarn · Contact: <a href="mailto:support@scholarearn.com" className="text-[#1e3a8a] font-bold hover:underline">support@scholarearn.com</a>
         </p>
       </div>
     </article>
