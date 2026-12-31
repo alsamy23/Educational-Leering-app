@@ -67,60 +67,135 @@ export function isSendWindow(now = new Date()) {
 export function buildNewYearEmail(name, unsubscribeUrl) {
   const first = esc((name || 'Student').split(' ')[0]);
   const subject = `🎉 Happy New Year 2027, ${(name || 'Student').split(' ')[0]} — Know it? Answer it faster in the exam.`;
-  const features = [
-    ['Daily Board 20', '20 questions for your class (10 or 12) and subject, fresh every day — practise the board pattern daily'],
-    ['20 CBSE Board Topics', '20 important questions each, grouped by marks, with answer points and time budgets'],
-    ['Case-Study Speed Mode', '4-mark cases with a 6-minute timer — see your time per mark and marks per minute'],
-    ['Classroom Challenge', 'teachers share one link or QR, students play as guests, teacher sees scores and weak topics'],
-    ['Timed Topic Challenges', 'pick one topic, beat the timer, clear levels — instant score, weak topics and your next step'],
-    ['Report a Question', 'spot a wrong or unclear question? Report it in one tap and help us improve'],
+  const cards = [
+    ['Daily Board 20', '20 questions for your class (10 or 12) and subject, fresh every day. Practise the board pattern daily.', 'https://scholarearn.com/daily-board-20', 'Play Today’s 20'],
+    ['20 CBSE Board Topics', '20 important questions each, grouped by marks, with answer points and time budgets.', 'https://scholarearn.com/topics', 'See Board Topics'],
+    ['Case-Study Speed Mode', '4-mark cases, 6-minute timer. See your time per mark and marks per minute.', 'https://scholarearn.com/case-study', 'Try Case-Study Speed'],
+    ['Classroom Challenge', 'Teachers share one link or QR. Students play as guests; teacher sees scores and weak topics.', 'https://scholarearn.com/classroom', 'Create a Challenge'],
+    ['Timed Guest Practice', 'Pick one topic, beat the timer, clear Levels 1–5. Free, no login needed to start.', 'https://scholarearn.com', 'Start Free Practice'],
+    ['Weak-Topic Next Step', 'Instant score after every round, with the exact topic to revise next.', 'https://scholarearn.com', 'Find My Weak Topic'],
   ];
-  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="margin:0;background:#0B0F19;font-family:Arial,Helvetica,sans-serif;color:#F8FAFC">
-<div style="max-width:600px;margin:0 auto;padding:24px 16px">
-  <div style="text-align:center;padding:28px 16px;background:#131C31;border:1px solid #1E294B;border-radius:16px">
-    <div style="font-size:34px;font-weight:800;color:#F8FAFC">Scholar<span style="color:#38BDF8">Earn</span></div>
-    <div style="margin-top:6px;font-size:15px;color:#FCD34D;font-weight:700">Know it? Answer it faster in the exam.</div>
-  </div>
-  <div style="background:#131C31;border:1px solid #1E294B;border-radius:16px;padding:28px 24px;margin-top:16px">
-    <h1 style="margin:0 0 12px;font-size:26px;color:#F8FAFC">🎉 Happy New Year 2027, ${first}!</h1>
-    <p style="line-height:1.6;color:#E2E8F0">Many students know the answer — but lose marks because time gets over. This year, train your exam speed, one topic at a time, and prepare for the board exam the smart way.</p>
-    <h2 style="font-size:18px;color:#FCD34D;margin:22px 0 10px">Start 2027 with</h2>
-    <ul style="line-height:1.9;color:#E2E8F0;padding-left:20px;margin:0">
-      ${features.map(([t, d]) => `<li><b>${t}</b> — ${d}</li>`).join('\n      ')}
-    </ul>
-    <p style="line-height:1.6;color:#E2E8F0">Free to try. Play as guest — login only to save your progress. Rewards are badges and points inside the app, <b>no cash payment</b>. Questions are expected-type practice, not guaranteed board questions or marks — always verify with your textbook and teacher.</p>
-    <div style="text-align:center;margin:26px 0">
-      <a href="https://scholarearn.com/daily-board-20" style="background:#2563EB;color:#fff;text-decoration:none;font-weight:700;padding:14px 30px;border-radius:10px;display:inline-block">Start Daily Board 20</a>
+  const cardHtml = (c) => `
+              <td class="stack" width="50%" valign="top" style="padding:6px">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#1E294B;border:1px solid #2B3A5F;border-radius:14px">
+                  <tr><td style="padding:18px">
+                    <div style="font-size:16px;font-weight:800;color:#F8FAFC">${c[0]}</div>
+                    <p style="margin:8px 0 14px;font-size:13px;line-height:1.6;color:#CBD5E1">${c[1]}</p>
+                    <a href="${c[2]}" style="display:inline-block;background:#0EA5E9;color:#FFFFFF;text-decoration:none;font-size:13px;font-weight:700;padding:9px 16px;border-radius:8px">${c[3]} →</a>
+                  </td></tr>
+                </table>
+              </td>`;
+  const rows = [];
+  for (let i = 0; i < cards.length; i += 2) rows.push(`<tr>${cardHtml(cards[i])}${cardHtml(cards[i + 1])}</tr>`);
+  const html = `<!DOCTYPE html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><title>${esc(subject)}</title>
+<style>@media only screen and (max-width:620px){.stack{display:block!important;width:100%!important}.hero-h{font-size:28px!important}.pad{padding:22px 18px!important}}</style>
+</head>
+<body style="margin:0;padding:0;background:#0B0F19;font-family:Arial,Helvetica,sans-serif;color:#F8FAFC">
+<div style="display:none;max-height:0;overflow:hidden">Daily Board 20, board topics, case-study speed and classroom challenges — start 2027 faster.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0B0F19">
+<tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%">
+
+  <!-- Brand header: logo + name + tagline directly under -->
+  <tr><td align="center" style="padding:6px 0 18px">
+    <img src="https://scholarearn.com/email-logo.png" width="76" height="76" alt="ScholarEarn logo" style="display:block;border:0;border-radius:18px;margin:0 auto">
+    <div style="margin-top:10px;font-size:32px;font-weight:800;letter-spacing:.2px;color:#F8FAFC">Scholar<span style="color:#38BDF8">Earn</span></div>
+    <div style="margin-top:4px;font-size:14px;font-weight:700;color:#FCD34D">Know it? Answer it faster in the exam.</div>
+  </td></tr>
+
+  <!-- New Year hero -->
+  <tr><td bgcolor="#1D4ED8" style="background:linear-gradient(135deg,#1D4ED8 0%,#0EA5E9 55%,#B45309 130%);border-radius:18px;padding:34px 30px" class="pad">
+    <div style="display:inline-block;background:#FCD34D;color:#451A03;font-size:11px;font-weight:800;letter-spacing:1.5px;padding:6px 12px;border-radius:999px">HAPPY NEW YEAR 2027</div>
+    <h1 class="hero-h" style="margin:16px 0 10px;font-size:34px;line-height:1.2;color:#FFFFFF">New year. Faster answers.<br>More marks in the same time.</h1>
+    <p style="margin:0;font-size:15px;line-height:1.65;color:#E0F2FE">Dear ${first}, many students know the answer — but lose marks because time gets over. In 2027, train your exam speed one topic at a time and prepare for the board exam the smart way.</p>
+    <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:22px"><tr>
+      <td style="background:#FFFFFF;border-radius:10px"><a href="https://scholarearn.com/daily-board-20" style="display:inline-block;color:#1D4ED8;text-decoration:none;font-weight:800;font-size:15px;padding:14px 26px">Start Daily Board 20 →</a></td>
+      <td width="12"></td>
+      <td style="border:2px solid #BAE6FD;border-radius:10px"><a href="https://scholarearn.com/topics" style="display:inline-block;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:15px;padding:12px 22px">Board Topics</a></td>
+    </tr></table>
+  </td></tr>
+
+  <!-- Feature cards -->
+  <tr><td style="padding:26px 6px 4px">
+    <h2 style="margin:0;font-size:20px;color:#F8FAFC">Everything ready for your 2027 preparation</h2>
+    <p style="margin:6px 0 0;font-size:13px;color:#94A3B8">New features and challenges, built for board-exam time training.</p>
+  </td></tr>
+  <tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows.join('')}</table></td></tr>
+
+  <!-- 3-step plan -->
+  <tr><td style="background:#131C31;border:1px solid #1E294B;border-radius:16px;padding:24px 26px" class="pad">
+    <h2 style="margin:0 0 16px;font-size:18px;color:#FCD34D">Your simple 3-step start plan</h2>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+      <tr><td width="38" valign="top"><div style="width:28px;height:28px;border-radius:50%;background:#2563EB;color:#fff;font-weight:800;text-align:center;line-height:28px">1</div></td>
+          <td style="padding-bottom:14px"><b style="color:#F8FAFC">Pick your class and subject</b><div style="font-size:13px;color:#CBD5E1;line-height:1.6">Class 10 or 12 — Daily Board 20 gives a fresh set every day.</div></td></tr>
+      <tr><td width="38" valign="top"><div style="width:28px;height:28px;border-radius:50%;background:#0EA5E9;color:#fff;font-weight:800;text-align:center;line-height:28px">2</div></td>
+          <td style="padding-bottom:14px"><b style="color:#F8FAFC">Answer against the timer</b><div style="font-size:13px;color:#CBD5E1;line-height:1.6">Marks-based time budgets teach you how fast each answer must be.</div></td></tr>
+      <tr><td width="38" valign="top"><div style="width:28px;height:28px;border-radius:50%;background:#B45309;color:#fff;font-weight:800;text-align:center;line-height:28px">3</div></td>
+          <td><b style="color:#F8FAFC">Fix the weak topic, repeat tomorrow</b><div style="font-size:13px;color:#CBD5E1;line-height:1.6">Instant score shows exactly what to revise next. Small daily speed wins compound.</div></td></tr>
+    </table>
+    <div style="text-align:center;margin-top:20px">
+      <a href="https://scholarearn.com" style="display:inline-block;background:#2563EB;color:#FFFFFF;text-decoration:none;font-weight:800;font-size:15px;padding:14px 32px;border-radius:10px">Start Practising Free →</a>
+      <div style="margin-top:8px;font-size:12px;color:#94A3B8">Play as guest · login only to save progress</div>
     </div>
-    <p style="line-height:1.6;color:#E2E8F0">Share ScholarEarn with one student or teacher who loses marks on time. Happy New Year and all the best for your exams!</p>
-    <p style="line-height:1.6;color:#F8FAFC"><b>L Samy — Founder and CEO, ScholarEarn</b><br>Teacher, 15+ years</p>
-  </div>
-  <p style="text-align:center;font-size:12px;color:#94A3B8;line-height:1.7;margin-top:18px">
-    ScholarEarn · <a href="https://scholarearn.com" style="color:#38BDF8">scholarearn.com</a> · support@scholarearn.com<br>
-    You are receiving this because you registered on ScholarEarn. <a href="${esc(unsubscribeUrl)}" style="color:#94A3B8">Unsubscribe</a>
-  </p>
-</div></body></html>`;
+  </td></tr>
+
+  <!-- Trust strip -->
+  <tr><td style="padding:16px 6px 0">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0F172A;border:1px solid #1E294B;border-radius:12px">
+      <tr><td align="center" style="padding:14px 18px;font-size:12px;line-height:1.7;color:#CBD5E1">
+        <b style="color:#FCD34D">Teacher-built</b> · Free to try · Badges &amp; points only — <b>no cash payment</b><br>
+        Expected-type practice, <b>not guaranteed</b> board questions or marks — always verify with your textbook and teacher.
+      </td></tr>
+    </table>
+  </td></tr>
+
+  <!-- Founder signature -->
+  <tr><td style="padding:24px 6px 0">
+    <p style="margin:0;font-size:14px;line-height:1.65;color:#E2E8F0">Share ScholarEarn with one student or teacher who loses marks on time. Happy New Year, and all the best for your exams!</p>
+    <p style="margin:16px 0 0;font-size:15px;line-height:1.55;color:#F8FAFC"><b>L Samy — Founder and CEO, ScholarEarn</b><br><span style="color:#94A3B8;font-size:13px">Teacher, 15+ years</span></p>
+  </td></tr>
+
+  <!-- Footer -->
+  <tr><td align="center" style="padding:26px 10px 4px;border-top:1px solid #1E294B;margin-top:20px">
+    <div style="font-size:12px;line-height:1.8;color:#94A3B8">
+      ScholarEarn · <a href="https://scholarearn.com" style="color:#38BDF8;text-decoration:none">scholarearn.com</a> ·
+      <a href="mailto:support@scholarearn.com" style="color:#38BDF8;text-decoration:none">support@scholarearn.com</a><br>
+      You are receiving this because you registered on ScholarEarn.<br>
+      <a href="${esc(unsubscribeUrl)}" style="color:#94A3B8;text-decoration:underline">Unsubscribe from update emails</a>
+    </div>
+  </td></tr>
+
+</table>
+</td></tr></table>
+</body></html>`;
   const text = [
     'ScholarEarn',
     'Know it? Answer it faster in the exam.',
     '',
     `Happy New Year 2027, ${(name || 'Student').split(' ')[0]}!`,
+    'New year. Faster answers. More marks in the same time.',
     '',
     'Many students know the answer — but lose marks because time gets over.',
-    'This year, train your exam speed, one topic at a time.',
+    'In 2027, train your exam speed one topic at a time.',
     '',
-    'Start 2027 with:',
-    ...features.map(([t, d]) => `- ${t} — ${d}`),
+    'Everything ready for your 2027 preparation:',
+    ...cards.map((c) => `- ${c[0]} — ${c[1]} ${c[2]}`),
     '',
-    'Free to try. Play as guest — login only to save your progress.',
-    'Rewards are badges and points inside the app. No cash payment.',
-    'Questions are expected-type practice, not guaranteed board questions or marks — always verify with your textbook and teacher.',
+    'Your simple 3-step start plan:',
+    '1. Pick your class and subject — Daily Board 20 gives a fresh set every day.',
+    '2. Answer against the timer — marks-based time budgets.',
+    '3. Fix the weak topic, repeat tomorrow.',
     '',
-    'Start Daily Board 20: https://scholarearn.com/daily-board-20',
+    'Start practising free: https://scholarearn.com',
+    'Play as guest — login only to save progress.',
+    'Teacher-built. Badges and points only — no cash payment.',
+    'Expected-type practice, not guaranteed board questions or marks — always verify with your textbook and teacher.',
     '',
     'Share ScholarEarn with one student or teacher who loses marks on time.',
-    'Happy New Year and all the best for your exams!',
+    'Happy New Year, and all the best for your exams!',
     '',
     'L Samy — Founder and CEO, ScholarEarn',
     'Teacher, 15+ years',
