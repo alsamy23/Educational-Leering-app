@@ -1,10 +1,11 @@
 import { initializeApp } from 'firebase/app';
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect,
-  getRedirectResult, signOut, signInAnonymously, type User,
+  getRedirectResult, signOut, signInAnonymously, setPersistence, browserLocalPersistence, type User,
 } from 'firebase/auth';
 import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from './firebase-applet-config.json';
+import { AUTH_RETURN_KEY, sanitizeAuthReturnPath, shouldUseRedirectSignIn, REDIRECT_FALLBACK_CODES } from './lib/authRedirect.js';
 
 // Initialize Firebase SDK
 const app = initializeApp(firebaseConfig);
@@ -45,47 +46,73 @@ export function googleSignInErrorMessage(error: unknown): string {
       return 'Google sign-in was closed before it finished. Tap Continue with Google and complete the Google account step.';
     case 'auth/operation-not-allowed':
       return 'Google sign-in is not enabled in Firebase Authentication. Enable the Google provider, then try again.';
+    case 'auth/web-storage-unsupported':
+    case 'auth/operation-not-supported-in-this-environment':
+      return 'This browser blocked Google sign-in storage. Open scholarearn.com/crm directly in Chrome, allow cookies, then try again.';
+    case 'auth/internal-error':
+      return 'Google sign-in stopped inside the browser. Tap Continue with Google again — it will open Google in this same tab and return here.';
     case 'auth/network-request-failed':
       return 'Network problem during Google sign-in. Check your internet connection and try again.';
     case 'auth/account-exists-with-different-credential':
       return 'This email already has a different sign-in method. Use that method, or try another Google account.';
     default:
-      return 'Google sign-in could not open. Open scholarearn.com directly in Chrome (not inside WhatsApp/Instagram), then try again. You can play as Guest now.';
+      return `Google sign-in could not finish${code ? ` (${code})` : ''}. Open scholarearn.com directly in Chrome (not inside WhatsApp/Instagram), then try again.`;
   }
 }
 
 let googleLoginInFlight: Promise<User> | null = null;
 
-export const loginWithGoogle = (): Promise<User> => {
-  // Double-taps used to cancel the first popup (auth/cancelled-popup-request),
-  // which looked like "click does nothing". Reuse the in-flight attempt.
+function rememberReturnPath(explicit?: string) {
+  const current = typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/';
+  const safe = sanitizeAuthReturnPath(explicit || current);
+  try { sessionStorage.setItem(AUTH_RETURN_KEY, safe); } catch { /* private mode */ }
+  return safe;
+}
+
+export const loginWithGoogle = (options?: { returnPath?: string; loginHint?: string }): Promise<User> => {
   if (googleLoginInFlight) return googleLoginInFlight;
   googleLoginInFlight = (async () => {
+    rememberReturnPath(options?.returnPath);
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account', ...(options?.loginHint ? { login_hint: options.loginHint } : {}) });
+    try { await setPersistence(auth, browserLocalPersistence); } catch { /* continue */ }
+    const useRedirect = typeof window !== 'undefined' && shouldUseRedirectSignIn({
+      userAgent: navigator.userAgent,
+      maxTouchPoints: navigator.maxTouchPoints || 0,
+      coarsePointer: window.matchMedia?.('(pointer: coarse)').matches || false,
+    });
+    if (useRedirect) {
+      await signInWithRedirect(auth, provider);
+      return new Promise<User>(() => {});
+    }
     try {
-      const result = await signInWithPopup(auth, googleProvider);
+      const result = await signInWithPopup(auth, provider);
+      try { sessionStorage.removeItem(AUTH_RETURN_KEY); } catch { /* ignore */ }
       return result.user;
     } catch (error) {
       const code = (error as { code?: string } | null)?.code || '';
-      if (code === 'auth/popup-blocked') {
-        // Mobile / in-app browsers often block popups. Redirect keeps the
-        // same page URL, so /classroom and /admin/feedback return correctly;
-        // App completes it via completeGoogleRedirectSignIn() on load.
-        await signInWithRedirect(auth, googleProvider);
-        // Page is navigating away; never resolves in practice.
+      if (REDIRECT_FALLBACK_CODES.has(code)) {
+        await signInWithRedirect(auth, provider);
         return new Promise<User>(() => {});
       }
       console.error('Error signing in with Google', error);
       throw error;
-    } finally {
-      googleLoginInFlight = null;
     }
-  })();
+  })().finally(() => { googleLoginInFlight = null; });
   return googleLoginInFlight;
 };
 
-/** Call once on app load to finish a redirect sign-in (popup-blocked path). */
+/** Call once on app load to finish redirect sign-in and return to saved page. */
 export const completeGoogleRedirectSignIn = async (): Promise<User | null> => {
   const result = await getRedirectResult(auth);
+  let saved: string | null = null;
+  try { saved = sessionStorage.getItem(AUTH_RETURN_KEY); } catch { /* ignore */ }
+  if (result?.user && saved) {
+    const safe = sanitizeAuthReturnPath(saved);
+    try { sessionStorage.removeItem(AUTH_RETURN_KEY); } catch { /* ignore */ }
+    const current = window.location.pathname + window.location.search;
+    if (safe !== current) window.location.replace(safe);
+  }
   return result?.user ?? null;
 };
 

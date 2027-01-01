@@ -1,0 +1,11 @@
+import assert from 'node:assert';
+import { sanitizeAuthReturnPath, shouldUseRedirectSignIn, REDIRECT_FALLBACK_CODES } from '../lib/authRedirect.js';
+assert.equal(sanitizeAuthReturnPath('/crm'), '/crm');
+assert.equal(sanitizeAuthReturnPath('/admin/feedback'), '/admin/feedback');
+assert.equal(sanitizeAuthReturnPath('https://evil.example/crm'), '/');
+assert.equal(sanitizeAuthReturnPath('//evil.example'), '/');
+assert.equal(sanitizeAuthReturnPath('/unknown'), '/');
+assert.equal(shouldUseRedirectSignIn({ userAgent: 'Mozilla Android Mobile' }), true);
+assert.equal(shouldUseRedirectSignIn({ userAgent: 'Desktop Chrome', maxTouchPoints: 0 }), false);
+assert.ok(REDIRECT_FALLBACK_CODES.has('auth/internal-error'));
+console.log('auth-redirect tests pass');

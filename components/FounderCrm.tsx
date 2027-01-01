@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, RefreshCw, ShieldCheck, GraduationCap } from 'lucide-react';
-import { auth, loginWithGoogle, googleSignInErrorMessage } from '../firebase';
+import { auth, loginWithGoogle, googleSignInErrorMessage, logout } from '../firebase';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 
 const FOUNDER = 'alsamy36@gmail.com';
@@ -53,6 +53,7 @@ export const FounderCrmPage: React.FC<{ onBack: () => void }> = ({ onBack }) => 
   const [data, setData] = useState<Summary | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   useEffect(() => onAuthStateChanged(auth, u => { setUser(u); setAuthReady(true); }), []);
   const isFounder = !!user && !user.isAnonymous && (user.email || '').toLowerCase() === FOUNDER && user.emailVerified;
 
@@ -94,9 +95,17 @@ export const FounderCrmPage: React.FC<{ onBack: () => void }> = ({ onBack }) => 
           {user && !user.isAnonymous && <p className="mt-2 text-xs text-amber-300">Signed in as {user.email || 'another account'} — please switch to the founder account.</p>}
           {error && <p className="mt-2 text-sm text-rose-300">{error}</p>}
           <button
-            className="mt-5 min-h-[48px] rounded-xl bg-[#2563EB] px-6 font-extrabold cursor-pointer"
-            onClick={() => loginWithGoogle().catch(e => setError(googleSignInErrorMessage(e)))}
-          >Continue with Google</button>
+            disabled={signingIn}
+            className="mt-5 min-h-[52px] w-full sm:w-auto rounded-xl bg-[#2563EB] px-6 font-extrabold cursor-pointer disabled:opacity-60"
+            onClick={async () => {
+              setError(''); setSigningIn(true);
+              try {
+                if (user && !user.isAnonymous && (user.email || '').toLowerCase() !== FOUNDER) await logout();
+                await loginWithGoogle({ returnPath: '/crm', loginHint: FOUNDER });
+              } catch (e) { setError(googleSignInErrorMessage(e)); setSigningIn(false); }
+            }}
+          >{signingIn ? 'Opening Google… choose alsamy36@gmail.com' : 'Continue with Google'}</button>
+          <p className="mt-3 text-xs text-slate-400">On mobile Google opens in this same tab, then returns to this CRM page automatically.</p>
         </section>
       ) : (
         <>
