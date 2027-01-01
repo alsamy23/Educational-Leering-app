@@ -44,6 +44,9 @@ export interface StreakInfo {
 export const DAILY_PATH: string;
 export const DAILY_SITE_URL: string;
 export const DAILY_SUBJECTS: Record<string, string[]>;
+export const DAILY_STREAMS: Record<string, { label: string; subjects: string[] }[]>;
+export const DAILY_COVERAGE_GAPS: Record<string, string[]>;
+export const dailyStreamLabel: (classLevel: string, subject: string) => string;
 export const DAILY_DEFAULT: { classLevel: string; subject: string };
 export const subjectSlug: (subject: string) => string;
 export const resolveDailySelection: (

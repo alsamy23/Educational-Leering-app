@@ -9,6 +9,7 @@ import {
   getCaseSetByTopicSlug,
   type CaseSet,
 } from '../lib/caseStudy.js';
+import { dailySelectionUrl } from '../lib/dailyBoard20.js';
 
 interface Props {
   initialTopicSlug?: string;
@@ -152,7 +153,11 @@ export const CaseStudySpeedPage: React.FC<Props> = ({ initialTopicSlug, onBack, 
                   <button type="button" onClick={() => startCase(c)} className={primaryBtn}>
                     <span className="inline-flex items-center gap-1.5"><Play className="w-4 h-4" /> Start timed case</span>
                   </button>
-                  <button type="button" onClick={() => onOpenTopic(c.topicSlug)} className={ghostBtn}>Revise topic first</button>
+                  {c.topicSlug ? (
+                    <button type="button" onClick={() => onOpenTopic(c.topicSlug)} className={ghostBtn}>Revise topic first</button>
+                  ) : (
+                    <a href={dailySelectionUrl(c.classLevel, c.subject)} className={`${ghostBtn} inline-block no-underline`}>Daily Board 20: {c.subject}</a>
+                  )}
                 </div>
               </div>
             ))}
@@ -290,7 +295,11 @@ export const CaseStudySpeedPage: React.FC<Props> = ({ initialTopicSlug, onBack, 
             <span className="inline-flex items-center gap-1.5"><RefreshCw className="w-4 h-4" /> Retry this case faster</span>
           </button>
           <button type="button" onClick={() => { setPhase('select'); }} className={ghostBtn}>Try another case</button>
-          <button type="button" onClick={() => onOpenTopic(activeCase.topicSlug)} className={ghostBtn}>20 questions: {activeCase.topic}</button>
+          {activeCase.topicSlug ? (
+            <button type="button" onClick={() => onOpenTopic(activeCase.topicSlug)} className={ghostBtn}>20 questions: {activeCase.topic}</button>
+          ) : (
+            <a href={dailySelectionUrl(activeCase.classLevel, activeCase.subject)} className={`${ghostBtn} inline-block no-underline`}>Daily Board 20: {activeCase.subject}</a>
+          )}
           <a href={challengeUrl} className={`${ghostBtn} inline-block no-underline`}>Free guest challenge</a>
         </div>
       </div>

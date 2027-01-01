@@ -2,10 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { trackActivity } from '../services/activity';
 import { ArrowLeft, CalendarDays, CheckCircle, Clock, Copy, Flame, MessageCircle, Pause, Play, Timer, Zap } from 'lucide-react';
 import {
+  DAILY_COVERAGE_GAPS,
+  DAILY_STREAMS,
   DAILY_SUBJECTS,
   addDaysToKey,
   computeStreak,
+  dailyPoolCounts,
   dailySelectionUrl,
+  dailyStreamLabel,
   dailyWhatsAppUrl,
   getDailyBoard20,
   istDateKey,
@@ -77,6 +81,15 @@ export const DailyBoard20Page: React.FC<Props> = ({ onBack, onOpenTopic }) => {
   const daily = useMemo(
     () => getDailyBoard20(todayKey, selection.classLevel, selection.subject),
     [todayKey, selection]
+  );
+  const poolCounts = useMemo(() => dailyPoolCounts(), []);
+  const totalPool = useMemo(
+    () => Object.values(poolCounts).reduce((sum, n) => sum + n, 0),
+    [poolCounts]
+  );
+  const totalCombos = useMemo(
+    () => Object.values(DAILY_SUBJECTS).reduce((sum, subjects) => sum + subjects.length, 0),
+    []
   );
   const checkKey = `${todayKey}:${daily.setKey}`;
   const [state, setState] = useState<DailyState>(() => loadState());
@@ -201,18 +214,33 @@ export const DailyBoard20Page: React.FC<Props> = ({ onBack, onOpenTopic }) => {
                 </button>
               ))}
             </div>
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Select subject">
-              {DAILY_SUBJECTS[selection.classLevel].map((subject) => (
-                <button
-                  key={subject}
-                  type="button"
-                  onClick={() => chooseSelection(selection.classLevel, subject)}
-                  className={`px-3.5 py-2 rounded-xl font-headline font-extrabold text-sm cursor-pointer ${selection.subject === subject ? 'bg-[#b45309] text-white' : 'border border-[#b45309] text-[#b45309] bg-white'}`}
-                >
-                  {subject}
-                </button>
-              ))}
-            </div>
+            {DAILY_STREAMS[selection.classLevel].map((stream) => (
+              <div key={stream.label} className="space-y-1.5">
+                <p className="text-[11px] font-headline font-black uppercase tracking-widest text-slate-500">
+                  Class {selection.classLevel} · {stream.label}
+                </p>
+                <div className="flex flex-wrap gap-2" role="group" aria-label={`Select subject - ${stream.label}`}>
+                  {stream.subjects.map((subject) => (
+                    <button
+                      key={subject}
+                      type="button"
+                      onClick={() => chooseSelection(selection.classLevel, subject)}
+                      className={`px-3.5 py-2 rounded-xl font-headline font-extrabold text-sm cursor-pointer ${selection.subject === subject ? 'bg-[#b45309] text-white' : 'border border-[#b45309] text-[#b45309] bg-white'}`}
+                    >
+                      {subject}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+            <p className="text-xs text-slate-500">
+              Now showing: Class {daily.classLevel} {daily.subject}
+              {dailyStreamLabel(daily.classLevel, daily.subject)
+                ? ` (${dailyStreamLabel(daily.classLevel, daily.subject)})`
+                : ''} · {daily.poolSize} questions in this subject pool, rotating daily.
+              Original important / expected-type practice - not copied board questions,
+              not guaranteed in any exam.
+            </p>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-center">
             {[
@@ -319,6 +347,63 @@ export const DailyBoard20Page: React.FC<Props> = ({ onBack, onOpenTopic }) => {
             })}
           </section>
         ))}
+
+        <section className="rounded-2xl border border-[#1e3a8a] bg-white p-4 md:p-5 space-y-4" aria-label="Board coverage">
+          <div className="space-y-1">
+            <p className="text-[11px] font-headline font-black uppercase tracking-widest text-[#b45309]">
+              Board Coverage · Classes 10 and 12
+            </p>
+            <h2 className="text-lg md:text-xl font-headline font-extrabold text-[#1e3a8a]">
+              {totalCombos} class-subject sets · {totalPool} questions in the Daily pool
+            </h2>
+            <p className="text-sm text-slate-600">
+              Every subject below gets its own Daily Board 20 (6x1 + 4x2 + 4x3 + 3x4 + 3x5 marks)
+              with answer skeletons and time budgets. Tap any subject to open today's set.
+              Questions are original important / expected-type practice based on the CBSE syllabus -
+              not copied board or publisher questions, and not guaranteed to appear in any exam.
+            </p>
+          </div>
+          {Object.keys(DAILY_STREAMS).map((cls) => (
+            <div key={cls} className="space-y-2">
+              <h3 className="text-sm font-headline font-extrabold text-[#0f172a]">
+                Class {cls} - {DAILY_SUBJECTS[cls].length} subjects in Daily Board 20
+              </h3>
+              {DAILY_STREAMS[cls].map((stream) => (
+                <div key={stream.label} className="space-y-1.5">
+                  <p className="text-[11px] font-headline font-black uppercase tracking-widest text-slate-500">
+                    {stream.label}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {stream.subjects.map((subject) => (
+                      <button
+                        key={subject}
+                        type="button"
+                        onClick={() => chooseSelection(cls, subject)}
+                        className={`px-3 py-1.5 rounded-xl font-headline font-bold text-xs cursor-pointer ${selection.classLevel === cls && selection.subject === subject ? 'bg-[#1e3a8a] text-white' : 'border border-[#1e3a8a] text-[#1e3a8a] bg-[#faf6eb]'}`}
+                      >
+                        {subject} · {poolCounts[`${cls} ${subject}`] || 0} Qs
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              <p className="text-xs text-slate-500">
+                <span className="font-headline font-extrabold text-slate-700">Not in Daily Board 20 yet (Class {cls}):</span>{' '}
+                {DAILY_COVERAGE_GAPS[cls].join(', ')}. We add subjects only when a full
+                board-pattern question bank with answer skeletons is ready - no fake coverage.
+              </p>
+            </div>
+          ))}
+          <p className="text-xs text-slate-500">
+            Some subjects (English, Mathematics, Economics) are offered across streams by schools;
+            pick the subject directly above. Case-study and competency practice for stream subjects
+            is in Case-Study Speed Mode.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <a href="/case-study" className={ghostBtn}>Case-Study Speed Mode</a>
+            <a href="/topics" className={ghostBtn}>All board topics</a>
+          </div>
+        </section>
 
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 space-y-2">
           <p className="text-sm font-bold text-slate-800">

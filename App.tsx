@@ -4271,7 +4271,7 @@ export default function App() {
                   onClick={() => navigateToScreen(AppScreen.DAILY_BOARD_20, '/daily-board-20')}
                   className="mt-1 text-[12px] md:text-sm font-headline font-extrabold text-amber-300 hover:text-amber-200 underline underline-offset-4 cursor-pointer"
                 >
-                  Daily Board 20: select class + subject, 20 important questions daily
+                  Daily Board 20: Class 10 + 12 all streams, 20 important questions per subject daily
                 </button>
                 <p className="text-[11px] md:text-xs font-mono text-slate-300 tracking-wide">
                   Instant score • Weak topics • Next level
