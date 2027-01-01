@@ -195,6 +195,11 @@ service cloud.firestore {
     match /emailCampaignSends/{docId} {
       allow read, write: if false;
     }
+    // Founder CRM activity log: server-only (service account bypasses
+    // rules). Aggregate usage, hashed ids, no student names/scores.
+    match /activity_events/{docId} {
+      allow read, write: if false;
+    }
 
     match /classroomChallenges/{challengeId} {
       allow get: if resource.data.status == 'open' && resource.data.expiresAt > request.time

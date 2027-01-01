@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { trackActivity } from '../services/activity';
 import { ArrowLeft, CalendarDays, CheckCircle, Clock, Copy, Flame, MessageCircle, Pause, Play, Timer, Zap } from 'lucide-react';
 import {
   DAILY_SUBJECTS,
@@ -82,6 +83,8 @@ export const DailyBoard20Page: React.FC<Props> = ({ onBack, onOpenTopic }) => {
   const [copied, setCopied] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [timerRunning, setTimerRunning] = useState(false);
+  useEffect(() => { trackActivity('daily_board_view', { class: `Class ${selection.classLevel}`, subject: selection.subject }); }, []); // eslint-disable-line
+  useEffect(() => { trackActivity('daily_board_select', { class: `Class ${selection.classLevel}`, subject: selection.subject }); }, [selection.classLevel, selection.subject]);
   const startedAtRef = useRef(0);
   const baseElapsedRef = useRef(0);
 

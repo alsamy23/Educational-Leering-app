@@ -179,7 +179,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ screen, onBack }) => {
         },
         {
           heading: 'Question Generation & Analytics',
-          body: 'Topics and any study notes you select for a challenge are sent to the server and to AI providers (Google Gemini, with Groq as a fallback) solely to generate quiz questions. Do not paste personal details, passwords, or another student\'s private information into study notes. Basic usage events (such as challenge starts and completions) are measured with Google Analytics to improve the learning experience. We do not sell personal data.'
+          body: 'Topics and any study notes you select for a challenge are sent to the server and to AI providers (Google Gemini, with Groq as a fallback) solely to generate quiz questions. Do not paste personal details, passwords, or another student\'s private information into study notes. Basic usage events (such as page views, tool use, challenge starts and completions, and topic choices) are measured with Google Analytics and a first-party founder activity log to improve the learning experience. The activity log stores only aggregate product usage with hashed random device/session IDs — no student names, scores or emails, no raw IP address, and classroom student link pages are not tracked. It is visible only to the founder, is not used for advertising or profiling children, and we do not sell personal data.'
         },
         {
           heading: 'Children, Parents and Schools',
@@ -199,7 +199,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ screen, onBack }) => {
         },
         {
           heading: 'Retention, Deletion and Export',
-          body: 'Guest data stays in your browser until you clear browser storage. Signed-in progress is kept while your account is active so your levels are not lost. To export or delete your saved data, email support@scholarearn.com from your sign-in email address and we will act on the request. Last updated: 31 December 2026.'
+          body: 'Guest data stays in your browser until you clear browser storage. Signed-in progress is kept while your account is active so your levels are not lost. To export or delete your saved data, email support@scholarearn.com from your sign-in email address and we will act on the request. Last updated: 1 January 2027.'
         }
       ]
     },

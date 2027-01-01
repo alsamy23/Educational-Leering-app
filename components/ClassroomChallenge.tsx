@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import type { User as FirebaseUser } from 'firebase/auth';
 import { Button } from './Button';
+import { trackActivity } from '../services/activity';
 import { ReportQuestionButton } from './FeedbackWidgets';
 import { DifficultyLevel, QuestionType, StudyFocus, type QuizQuestion, type UserProfile } from '../types';
 import { generateQuizQuestions, generateOfflineQuizQuestions, validateTopicLock } from '../services/geminiService';
@@ -47,6 +48,7 @@ export const ClassroomChallengePage: React.FC<Props> = ({
   token, currentUser, authLoading, profile, onGoogleLogin, onBack, onOpenChallenge,
 }) => {
   const isTeacher = Boolean(currentUser && !currentUser.isAnonymous);
+  useEffect(() => { if (!token) trackActivity('classroom_teacher_view'); }, [token]);
   const [challenge, setChallenge] = useState<ClassroomChallenge | null>(null);
   const [loading, setLoading] = useState(Boolean(token));
   const [error, setError] = useState<string | null>(null);
@@ -181,6 +183,7 @@ export const ClassroomChallengePage: React.FC<Props> = ({
         topic: topic.trim(), timerSec, expiryDays,
         questions: draft.questions, questionSource: draft.source,
       });
+      trackActivity('classroom_challenge_created', { subject, topic: topic.trim(), class: `Class ${gradeLevel}`, board });
       onOpenChallenge(created.id);
     } catch (err) { setError(friendlyError(err)); }
     finally { setBusy(false); }

@@ -21,6 +21,8 @@ import { ClassroomChallengePage } from './components/ClassroomChallenge';
 import { CaseStudySpeedPage } from './components/CaseStudySpeed';
 import { DailyBoard20Page } from './components/DailyBoard20';
 import { ReportQuestionButton, RoundRating, AdminFeedbackPage } from './components/FeedbackWidgets';
+import { FounderCrmPage } from './components/FounderCrm';
+import { trackActivity } from './services/activity';
 import { getSeoPageByPath, hasNonIndexableQuery, NOT_FOUND_META, SITE_ORIGIN } from './lib/seoPages.js';
 import { db, auth, loginWithGoogle, completeGoogleRedirectSignIn, googleSignInErrorMessage, loginAnonymously, logout, handleFirestoreError, OperationType } from './firebase';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
@@ -1248,9 +1250,11 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
 
   const handleGoogleLogin = async () => {
+    trackActivity('google_login_click');
     setAuthError(null);
     try {
       await loginWithGoogle();
+      trackActivity('google_login_success');
     } catch (err: any) {
       console.warn("Google Sign-In caught error:", err?.code || err);
       setAuthError(googleSignInErrorMessage(err));
@@ -1376,6 +1380,9 @@ export default function App() {
         return AppScreen.LEGAL_REWARDS;
       case '/admin/feedback':
         return AppScreen.FEEDBACK_ADMIN;
+      case '/crm':
+      case '/admin/crm':
+        return AppScreen.FOUNDER_CRM;
       case '/case-study':
         return AppScreen.CASE_STUDY;
       case '/daily-board-20':
@@ -3573,17 +3580,16 @@ export default function App() {
     (eventName: string, params?: Record<string, string | number | boolean | undefined>) => {
       try {
         const win = window as Window & { gtag?: (...args: unknown[]) => void };
-        if (typeof win.gtag === 'function') {
-          const safeParams: Record<string, string | number | boolean> = {};
-          const piiKeyPattern = /name|email|phone|uid|user_id|student|address/i;
-          if (params) {
-            for (const [key, value] of Object.entries(params)) {
-              if (value === undefined || piiKeyPattern.test(key)) continue;
-              safeParams[key] = typeof value === 'string' ? value.slice(0, 160) : value;
-            }
+        const safeParams: Record<string, string | number | boolean> = {};
+        const piiKeyPattern = /name|email|phone|uid|user_id|student|address|score/i;
+        if (params) {
+          for (const [key, value] of Object.entries(params)) {
+            if (value === undefined || piiKeyPattern.test(key)) continue;
+            safeParams[key] = typeof value === 'string' ? value.slice(0, 160) : value;
           }
-          win.gtag('event', eventName, safeParams);
         }
+        if (typeof win.gtag === 'function') win.gtag('event', eventName, safeParams);
+        trackActivity(eventName, Object.fromEntries(Object.entries(safeParams).filter(([, v]) => typeof v !== 'boolean')) as Record<string, string | number>);
       } catch { /* ignore analytics errors */ }
     },
     []
@@ -3658,6 +3664,9 @@ export default function App() {
         return AppScreen.LEGAL_REWARDS;
       case '/admin/feedback':
         return AppScreen.FEEDBACK_ADMIN;
+      case '/crm':
+      case '/admin/crm':
+        return AppScreen.FOUNDER_CRM;
       case '/case-study':
         return AppScreen.CASE_STUDY;
       case '/daily-board-20':
@@ -3687,6 +3696,17 @@ export default function App() {
       } catch { /* ignore scroll errors */ }
     }
   }, []);
+
+  const lastPageViewRef = useRef('');
+  useEffect(() => {
+    const path = window.location.pathname || '/';
+    const key = `${path}|${currentScreen}`;
+    if (lastPageViewRef.current === key) return;
+    lastPageViewRef.current = key;
+    trackActivity('page_view', { tool: currentScreen });
+    if (path.startsWith('/topics')) trackActivity('topic_view', { topic: path.replace('/topics/', '').replace(/-/g, ' ') });
+    if (currentScreen === AppScreen.NOT_FOUND) trackActivity('search_failed', { path });
+  }, [currentScreen, locationTick]);
 
   const handleStartPilotChallenge = (level = 1) => {
     const safeLevel = Math.max(1, Math.round(level));
@@ -5895,6 +5915,10 @@ export default function App() {
           {/* 404 NOT FOUND PAGE */}
           {currentScreen === AppScreen.FEEDBACK_ADMIN && (
             <AdminFeedbackPage onBack={() => navigateToScreen(AppScreen.ENTRY, '/')} />
+          )}
+
+          {currentScreen === AppScreen.FOUNDER_CRM && (
+            <FounderCrmPage onBack={() => navigateToScreen(AppScreen.ENTRY, '/')} />
           )}
 
           {currentScreen === AppScreen.NOT_FOUND && (

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { trackActivity } from '../services/activity';
 import { ArrowLeft, CheckCircle, Clock, Play, RefreshCw, Target, Timer, XCircle } from 'lucide-react';
 import {
   CASE_SETS,
@@ -38,6 +39,7 @@ export const CaseStudySpeedPage: React.FC<Props> = ({ initialTopicSlug, onBack, 
   const [perPartSeconds, setPerPartSeconds] = useState<number[]>([]);
   const [elapsed, setElapsed] = useState(0);
   const [showStimulus, setShowStimulus] = useState(true);
+  useEffect(() => { trackActivity('case_study_view', { topic: preselected?.topic, subject: preselected?.subject }); }, []); // eslint-disable-line
   const startedAtRef = useRef(0);
   const partStartRef = useRef(0);
   const finishedRef = useRef(false);
@@ -54,6 +56,7 @@ export const CaseStudySpeedPage: React.FC<Props> = ({ initialTopicSlug, onBack, 
     setAnswers(finalAnswers);
     setPerPartSeconds(finalPerPart);
     setElapsed(finalElapsed);
+    trackActivity('case_study_complete', { topic: activeCase?.topic, subject: activeCase?.subject });
     setPhase('results');
     try {
       const key = 'scholarearn_case_study_best';
@@ -96,6 +99,7 @@ export const CaseStudySpeedPage: React.FC<Props> = ({ initialTopicSlug, onBack, 
     setShowStimulus(true);
     startedAtRef.current = Date.now();
     partStartRef.current = Date.now();
+    trackActivity('case_study_start', { topic: caseSet.topic, subject: caseSet.subject, class: `Class ${caseSet.classLevel}` });
     setPhase('playing');
   };
 
