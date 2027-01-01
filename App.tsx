@@ -24,7 +24,7 @@ import { ReportQuestionButton, RoundRating, AdminFeedbackPage } from './componen
 import { FounderCrmPage } from './components/FounderCrm';
 import { trackActivity } from './services/activity';
 import { getSeoPageByPath, hasNonIndexableQuery, NOT_FOUND_META, SITE_ORIGIN } from './lib/seoPages.js';
-import { db, auth, loginWithGoogle, completeGoogleRedirectSignIn, googleSignInErrorMessage, loginAnonymously, logout, handleFirestoreError, OperationType } from './firebase';
+import { db, auth, loginWithGoogle, completeGoogleRedirectSignIn, consumeAuthReturnPath, googleSignInErrorMessage, loginAnonymously, logout, handleFirestoreError, OperationType } from './firebase';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { generateQuizQuestions, speakTextLocal, generateOfflineQuizQuestions, QuizGenerationError, lastGenerationMeta } from './services/geminiService';
@@ -1268,6 +1268,15 @@ export default function App() {
       setAuthError(googleSignInErrorMessage(err));
     });
   }, []);
+
+  // If redirect result was lost but Firebase restored the signed-in user,
+  // still return to the page where login started (e.g. /crm).
+  useEffect(() => {
+    if (authLoading || !currentUser || currentUser.isAnonymous) return;
+    const safe = consumeAuthReturnPath();
+    const current = window.location.pathname + window.location.search;
+    if (safe && safe !== current) window.location.replace(safe);
+  }, [authLoading, currentUser]);
 
   const handleAnonymousLogin = async () => {
     setAuthLoading(true);
@@ -4115,9 +4124,12 @@ export default function App() {
             <RefreshCw className="w-4 h-4 text-slate-300 animate-spin" />
           ) : currentUser ? (
             <div className="flex items-center gap-1.5 bg-white/5 border border-white/15 px-2 py-1 rounded-xl text-xs">
-              <span className="text-on-surface font-body font-bold text-[11px] hidden sm:inline">
+              <span className="text-on-surface font-body font-bold text-[11px] max-w-[110px] truncate">
                 {currentUser.isAnonymous ? 'Guest' : (currentUser.displayName || currentUser.email)}
               </span>
+              {!currentUser.isAnonymous && (currentUser.email || '').toLowerCase() === 'alsamy36@gmail.com' && (
+                <a href="/crm" className="px-2.5 py-1.5 min-h-[32px] flex items-center bg-amber-400 text-slate-950 rounded-lg font-headline font-extrabold text-[10px] uppercase tracking-wider">CRM</a>
+              )}
               {currentUser.isAnonymous && (
                 <button
                   onClick={handleGoogleLogin}

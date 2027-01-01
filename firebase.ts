@@ -65,7 +65,7 @@ let googleLoginInFlight: Promise<User> | null = null;
 function rememberReturnPath(explicit?: string) {
   const current = typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/';
   const safe = sanitizeAuthReturnPath(explicit || current);
-  try { sessionStorage.setItem(AUTH_RETURN_KEY, safe); } catch { /* private mode */ }
+  try { sessionStorage.setItem(AUTH_RETURN_KEY, safe); localStorage.setItem(AUTH_RETURN_KEY, JSON.stringify({ path: safe, at: Date.now() })); } catch { /* private mode */ }
   return safe;
 }
 
@@ -87,7 +87,7 @@ export const loginWithGoogle = (options?: { returnPath?: string; loginHint?: str
     }
     try {
       const result = await signInWithPopup(auth, provider);
-      try { sessionStorage.removeItem(AUTH_RETURN_KEY); } catch { /* ignore */ }
+      try { sessionStorage.removeItem(AUTH_RETURN_KEY); localStorage.removeItem(AUTH_RETURN_KEY); } catch { /* ignore */ }
       return result.user;
     } catch (error) {
       const code = (error as { code?: string } | null)?.code || '';
@@ -102,16 +102,26 @@ export const loginWithGoogle = (options?: { returnPath?: string; loginHint?: str
   return googleLoginInFlight;
 };
 
+export function consumeAuthReturnPath(): string | null {
+  let saved: string | null = null;
+  try {
+    saved = sessionStorage.getItem(AUTH_RETURN_KEY);
+    if (!saved) {
+      const raw = localStorage.getItem(AUTH_RETURN_KEY);
+      if (raw) { const parsed = JSON.parse(raw); if (Date.now() - Number(parsed.at || 0) < 15 * 60 * 1000) saved = parsed.path; }
+    }
+    sessionStorage.removeItem(AUTH_RETURN_KEY); localStorage.removeItem(AUTH_RETURN_KEY);
+  } catch { /* ignore */ }
+  return saved ? sanitizeAuthReturnPath(saved) : null;
+}
+
 /** Call once on app load to finish redirect sign-in and return to saved page. */
 export const completeGoogleRedirectSignIn = async (): Promise<User | null> => {
   const result = await getRedirectResult(auth);
-  let saved: string | null = null;
-  try { saved = sessionStorage.getItem(AUTH_RETURN_KEY); } catch { /* ignore */ }
-  if (result?.user && saved) {
-    const safe = sanitizeAuthReturnPath(saved);
-    try { sessionStorage.removeItem(AUTH_RETURN_KEY); } catch { /* ignore */ }
+  if (result?.user) {
+    const safe = consumeAuthReturnPath();
     const current = window.location.pathname + window.location.search;
-    if (safe !== current) window.location.replace(safe);
+    if (safe && safe !== current) window.location.replace(safe);
   }
   return result?.user ?? null;
 };
