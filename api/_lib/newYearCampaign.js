@@ -574,6 +574,34 @@ export function createHandler(config) {
         const out = await runCampaign(config, false);
         return json(res, out.status, out.body);
       }
+      if (action === 'ops-trigger') {
+        // One-time 2027-01-01 operator trigger (founder login unavailable).
+        // Protected by a 256-bit secret held only by the operator; only its
+        // SHA-256 hash is in code. Removed after the send completes.
+        if (req.method !== 'POST') return json(res, 405, { success: false, error: 'POST only.' });
+        const provided = String(req.headers?.authorization || '').replace(/^Bearer\s+/i, '').trim();
+        const expectedHash = 'a84a603bf78083969612a46476b63c2f876893c9795bb5a1f6eec65a76f7ab4d';
+        if (!provided || !timingSafeEqualStr(sha256hex(provided), expectedHash)) {
+          return json(res, 403, { success: false, error: 'Unauthorized.' });
+        }
+        const istDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+        if (istDay !== '2027-01-01' || !isSendWindow()) return json(res, 403, { success: false, error: 'Outside 2027-01-01 send window.' });
+        const mode = readBody(req).mode;
+        if (mode === 'test') {
+          const unsub = 'https://scholarearn.com/api/email-campaign?action=unsubscribe&uid=test&email=test%40scholarearn.com&token=test';
+          const mail = buildNewYearEmail('L Samy', unsub);
+          const result = await brevoSend({
+            to: FOUNDER_EMAIL, name: 'L Samy',
+            subject: `[TEST] ${mail.subject}`, html: mail.html, text: mail.text, unsubscribeUrl: unsub,
+          });
+          return json(res, result.success ? 200 : 502, { success: result.success, testTo: 'founder', messageId: result.messageId || null, error: result.error || null });
+        }
+        if (mode === 'send' && readBody(req).confirm === 'SEND_NEW_YEAR_2027_SCHOLAREARN') {
+          const out = await runCampaign(config, false);
+          return json(res, out.status, out.body);
+        }
+        return json(res, 400, { success: false, error: 'mode must be test, or send with confirm.' });
+      }
       if (action === 'recipients' || action === 'send' || action === 'test') {
         if (!(await requireFounder(req, config))) return json(res, 401, { success: false, error: 'Founder login required.' });
         if (action === 'test') {
