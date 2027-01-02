@@ -3714,6 +3714,7 @@ export default function App() {
     lastPageViewRef.current = key;
     trackActivity('page_view', { tool: currentScreen });
     if (path.startsWith('/topics')) trackActivity('topic_view', { topic: path.replace('/topics/', '').replace(/-/g, ' ') });
+    if (path.startsWith('/board/')) trackActivity('topic_view', { topic: path.replace('/board/', '').replace(/-/g, ' ') });
     if (currentScreen === AppScreen.NOT_FOUND) trackActivity('search_failed', { path });
   }, [currentScreen, locationTick]);
 

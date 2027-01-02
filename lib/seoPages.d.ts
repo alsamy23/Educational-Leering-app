@@ -13,6 +13,9 @@ export interface SeoPageConfig {
 export const SITE_ORIGIN: string;
 export const NON_INDEXABLE_QUERY_KEYS: string[];
 export const SEO_PAGES: SeoPageConfig[];
+export const BOARD_SUBJECT_PAGES: SeoPageConfig[];
+export const CBSE_PYQ_ARCHIVE_URL: string;
+export function boardSubjectPath(classLevel: string, subject: string): string;
 
 export function normalizePathname(pathname: string): string;
 export function getSeoPageByPath(pathname: string): SeoPageConfig | null;

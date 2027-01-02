@@ -130,7 +130,16 @@
       ]
     },
     {
-      "source": "/(about|privacy|terms|rewards|case-study|daily-board-20)",
+      "source": "/board/:path*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/(about|privacy|terms|rewards|case-study|daily-board-20|board)",
       "headers": [
         {
           "key": "Cache-Control",
